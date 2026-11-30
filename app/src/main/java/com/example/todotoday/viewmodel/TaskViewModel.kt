@@ -158,6 +158,31 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun skipOccurrence(task: Task) {
+        viewModelScope.launch {
+            repository.skipOccurrence(task)
+            refreshWidget()
+            closeSheet()
+        }
+    }
+
+    fun deleteSeries(task: Task) {
+        viewModelScope.launch {
+            repository.deleteSeries(task)
+            refreshWidget()
+            closeSheet()
+        }
+    }
+
+    /** Deletion from the editor: also closes the sheet. */
+    fun deleteFromEditor(task: Task) {
+        viewModelScope.launch {
+            repository.deleteTask(task)
+            refreshWidget()
+            closeSheet()
+        }
+    }
+
     fun deleteTask(task: Task) {
         viewModelScope.launch {
             repository.deleteTask(task)

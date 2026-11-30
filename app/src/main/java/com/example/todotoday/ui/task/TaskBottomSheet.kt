@@ -20,6 +20,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DatePicker
@@ -76,8 +78,12 @@ fun TaskBottomSheet(
         subtasks: List<Subtask>,
         recurrenceJson: String?
     ) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onDelete: (Task) -> Unit = {},
+    onSkipOccurrence: (Task) -> Unit = {},
+    onDeleteSeries: (Task) -> Unit = {}
 ) {
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // ── Form state ─────────────────────────────────────
@@ -400,11 +406,58 @@ fun TaskBottomSheet(
                 }
             }
 
+            // Delete (existing task only), with confirmation
+            if (editingTask != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                TextButton(
+                    onClick = { showDeleteDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Supprimer la tâche", color = MaterialTheme.colorScheme.error)
+                }
+            }
+
             Spacer(modifier = Modifier.height(32.dp))
         }
     }
 
     // Date Pickers
+    if (showDeleteDialog && editingTask != null) {
+        val isRecurring = editingTask.recurrenceJson != null && editingTask.seriesUuid != null
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
+            title = { Text("Supprimer « ${editingTask.title} » ?") },
+            text = {
+                Text(
+                    if (isRecurring) "C'est une tâche récurrente. Vous pouvez sauter seulement cette fois " +
+                        "(la suivante sera créée), ou arrêter la série (les occurrences à venir sont supprimées, " +
+                        "l'historique des tâches faites est gardé)."
+                    else "Cette action est définitive."
+                )
+            },
+            confirmButton = {
+                Column(horizontalAlignment = Alignment.End) {
+                    if (isRecurring) {
+                        TextButton(onClick = { showDeleteDialog = false; onSkipOccurrence(editingTask) }) {
+                            Text("Sauter cette fois")
+                        }
+                        TextButton(onClick = { showDeleteDialog = false; onDeleteSeries(editingTask) }) {
+                            Text("Supprimer la série", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        TextButton(onClick = { showDeleteDialog = false; onDelete(editingTask) }) {
+                            Text("Supprimer", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { showDeleteDialog = false }) { Text("Annuler") }
+                }
+            }
+        )
+    }
+
     if (showStartDatePicker) {
         DatePickerDialog(
             onDismissRequest = { showStartDatePicker = false },

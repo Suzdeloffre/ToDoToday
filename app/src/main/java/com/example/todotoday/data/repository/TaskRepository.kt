@@ -88,6 +88,19 @@ class TaskRepository(
 
     suspend fun deleteTask(task: Task) = taskDao.delete(task)
 
+    /** Recurring task: skips this occurrence (the next one is created, this one removed). */
+    suspend fun skipOccurrence(task: Task) = inTransaction {
+        val current = taskDao.getById(task.id) ?: return@inTransaction
+        spawnNextOccurrence(current, DateUtils.today())
+        taskDao.delete(current)
+    }
+
+    /** Recurring task: stops the series (upcoming occurrences removed, history of done ones kept). */
+    suspend fun deleteSeries(task: Task) = inTransaction {
+        val series = task.seriesUuid
+        if (series == null) taskDao.delete(task) else taskDao.deletePendingInSeries(series)
+    }
+
     /**
      * Ticks or un-ticks a task. For a recurring task:
      * - ticking creates the next occurrence (only once, even if ticked several times);

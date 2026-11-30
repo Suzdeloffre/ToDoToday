@@ -99,6 +99,10 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE spawnedFromUuid = :uuid LIMIT 1")
     suspend fun getSpawnedFrom(uuid: String): Task?
 
+    /** Removes the occurrences still to do of a series (done ones stay as history) */
+    @Query("DELETE FROM tasks WHERE seriesUuid = :seriesUuid AND isCompleted = 0")
+    suspend fun deletePendingInSeries(seriesUuid: String)
+
     @Query("SELECT COUNT(*) FROM tasks")
     suspend fun getCount(): Int
 }

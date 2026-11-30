@@ -196,7 +196,10 @@ fun HomeScreen(
             onSave = { title, desc, catId, priority, start, deadline, subtasks, recurrence ->
                 viewModel.saveTask(title, desc, catId, priority, start, deadline, subtasks, recurrence)
             },
-            onDismiss = { viewModel.closeSheet() }
+            onDismiss = { viewModel.closeSheet() },
+            onDelete = { task -> viewModel.deleteFromEditor(task) },
+            onSkipOccurrence = { task -> viewModel.skipOccurrence(task) },
+            onDeleteSeries = { task -> viewModel.deleteSeries(task) }
         )
     }
 }

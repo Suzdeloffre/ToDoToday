@@ -130,6 +130,25 @@ class TaskRepositoryRecurrenceTest {
         assertEquals(1, dao.tasks.size)
     }
 
+    @Test
+    fun skippingAnOccurrenceKeepsTheSeriesGoing() = runBlocking {
+        val task = newTask(RecurrenceRule.weekly(listOf(today.dayOfWeek.value)))
+        repo.skipOccurrence(dao.byId(task.id))
+        val next = dao.tasks.single()
+        assertEquals("this one is gone, the next one exists", d(7), next.deadline)
+        assertEquals(task.seriesUuid, next.seriesUuid)
+        assertFalse(next.isCompleted)
+    }
+
+    @Test
+    fun deletingTheSeriesKeepsTheHistory() = runBlocking {
+        val task = newTask(RecurrenceRule.daily())
+        repo.toggleTaskComplete(dao.byId(task.id)) // one done + one to do
+        repo.deleteSeries(dao.tasks.single { !it.isCompleted })
+        assertEquals("only the done occurrence remains", 1, dao.tasks.size)
+        assertTrue(dao.tasks.single().isCompleted)
+    }
+
     // ── In-memory DAOs ─────────────────────────────────────────────
 
     private class FakeTaskDao : TaskDao {
@@ -149,6 +168,9 @@ class TaskRepositoryRecurrenceTest {
         override suspend fun getSpawnedFrom(uuid: String) = tasks.find { it.spawnedFromUuid == uuid }
         override suspend fun getTasksWithDeadline() = tasks.filter { it.deadline != null && !it.isCompleted }
         override suspend fun getCount() = tasks.size
+        override suspend fun deletePendingInSeries(seriesUuid: String) {
+            tasks.removeAll { it.seriesUuid == seriesUuid && !it.isCompleted }
+        }
 
         // Not used by these tests
         override fun getAll(): Flow<List<Task>> = flowOf(tasks)
