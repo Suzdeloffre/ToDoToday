@@ -35,6 +35,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.todotoday.ui.task.TaskBottomSheet
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import com.example.todotoday.data.model.Task
+import com.example.todotoday.ui.task.DeleteTaskDialog
 import com.example.todotoday.viewmodel.TaskViewModel
 import com.example.todotoday.viewmodel.ViewMode
 
@@ -49,6 +54,8 @@ fun HomeScreen(
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
     val showSheet by viewModel.showBottomSheet.collectAsState()
+    // Trash icon of the lists: same confirmation as in the editor
+    var taskToDelete by remember { mutableStateOf<Task?>(null) }
     val editingTask by viewModel.editingTask.collectAsState()
 
     Scaffold(
@@ -162,7 +169,7 @@ fun HomeScreen(
                         categories = categories,
                         onToggleComplete = { viewModel.toggleComplete(it) },
                         onEdit = { viewModel.openEditSheet(it) },
-                        onDelete = { viewModel.deleteTask(it) },
+                        onDelete = { taskToDelete = it },
                         onSaveOrder = { orderedList -> viewModel.saveTaskOrder(orderedList) },
                         onUpdateSubtasks = { task, subtasks -> viewModel.updateSubtasks(task, subtasks) },
                         onPriorityChange = { task, priority -> viewModel.changePriority(task, priority) }
@@ -172,7 +179,7 @@ fun HomeScreen(
                         categories = categories,
                         onToggleComplete = { viewModel.toggleComplete(it) },
                         onEdit = { viewModel.openEditSheet(it) },
-                        onDelete = { viewModel.deleteTask(it) },
+                        onDelete = { taskToDelete = it },
                         onUpdateSubtasks = { task, subtasks -> viewModel.updateSubtasks(task, subtasks) }
                     )
                     ViewMode.CALENDAR -> TaskCalendarView(
@@ -180,12 +187,22 @@ fun HomeScreen(
                         categories = categories,
                         onToggleComplete = { viewModel.toggleComplete(it) },
                         onEdit = { viewModel.openEditSheet(it) },
-                        onDelete = { viewModel.deleteTask(it) },
+                        onDelete = { taskToDelete = it },
                         onUpdateSubtasks = { task, subtasks -> viewModel.updateSubtasks(task, subtasks) }
                     )
                 }
             }
         }
+    }
+
+    taskToDelete?.let { task ->
+        DeleteTaskDialog(
+            task = task,
+            onDelete = { viewModel.deleteTask(it) },
+            onSkipOccurrence = { viewModel.skipOccurrence(it) },
+            onDeleteSeries = { viewModel.deleteSeries(it) },
+            onDismiss = { taskToDelete = null }
+        )
     }
 
     // Bottom sheet

@@ -425,36 +425,12 @@ fun TaskBottomSheet(
 
     // Date Pickers
     if (showDeleteDialog && editingTask != null) {
-        val isRecurring = editingTask.recurrenceJson != null && editingTask.seriesUuid != null
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = false },
-            icon = { Icon(Icons.Default.Delete, contentDescription = null) },
-            title = { Text("Supprimer « ${editingTask.title} » ?") },
-            text = {
-                Text(
-                    if (isRecurring) "C'est une tâche récurrente. Vous pouvez sauter seulement cette fois " +
-                        "(la suivante sera créée), ou arrêter la série (les occurrences à venir sont supprimées, " +
-                        "l'historique des tâches faites est gardé)."
-                    else "Cette action est définitive."
-                )
-            },
-            confirmButton = {
-                Column(horizontalAlignment = Alignment.End) {
-                    if (isRecurring) {
-                        TextButton(onClick = { showDeleteDialog = false; onSkipOccurrence(editingTask) }) {
-                            Text("Sauter cette fois")
-                        }
-                        TextButton(onClick = { showDeleteDialog = false; onDeleteSeries(editingTask) }) {
-                            Text("Supprimer la série", color = MaterialTheme.colorScheme.error)
-                        }
-                    } else {
-                        TextButton(onClick = { showDeleteDialog = false; onDelete(editingTask) }) {
-                            Text("Supprimer", color = MaterialTheme.colorScheme.error)
-                        }
-                    }
-                    TextButton(onClick = { showDeleteDialog = false }) { Text("Annuler") }
-                }
-            }
+        DeleteTaskDialog(
+            task = editingTask,
+            onDelete = onDelete,
+            onSkipOccurrence = onSkipOccurrence,
+            onDeleteSeries = onDeleteSeries,
+            onDismiss = { showDeleteDialog = false }
         )
     }
 
