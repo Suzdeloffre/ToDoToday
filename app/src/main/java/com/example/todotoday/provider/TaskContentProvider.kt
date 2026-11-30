@@ -4,7 +4,9 @@ import android.content.*
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import com.example.todotoday.TodoApplication
 import com.example.todotoday.data.db.AppDatabase
+import com.example.todotoday.data.repository.TaskRepository
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.util.DateUtils
 import kotlinx.coroutines.runBlocking
@@ -12,6 +14,10 @@ import kotlinx.coroutines.runBlocking
 class TaskContentProvider : ContentProvider() {
 
     private lateinit var db: AppDatabase
+
+    /** Same repository as the app: ticking from Retrofutur follows the recurrence rules. */
+    private val repository: TaskRepository
+        get() = (context!!.applicationContext as TodoApplication).repository
 
     override fun onCreate(): Boolean {
         db = AppDatabase.getDatabase(context!!)
@@ -67,7 +73,7 @@ class TaskContentProvider : ContentProvider() {
             priority = values.getAsString(TodoTaskContract.Columns.PRIORITY) ?: "OTHER",
             createdAt = System.currentTimeMillis(),
         )
-        val id = runBlocking { db.taskDao().insert(task) }
+        val id = runBlocking { repository.insertTask(task) }
         context!!.contentResolver.notifyChange(Uri.parse(TodoTaskContract.CONTENT_URI), null)
         return Uri.parse("${TodoTaskContract.CONTENT_URI}/$id")
     }
@@ -76,19 +82,9 @@ class TaskContentProvider : ContentProvider() {
         uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?
     ): Int {
         val id = uri.lastPathSegment?.toLongOrNull() ?: return 0
-        val task = runBlocking { db.taskDao().getById(id) } ?: return 0
-
-        val isCompleted = values?.getAsInteger(TodoTaskContract.Columns.IS_COMPLETED)
-        val updated = if (isCompleted != null) {
-            task.copy(
-                isCompleted = isCompleted == 1,
-                completedDate = if (isCompleted == 1) DateUtils.today() else null
-            )
-        } else {
-            task
-        }
-
-        runBlocking { db.taskDao().update(updated) }
+        val isCompleted = values?.getAsInteger(TodoTaskContract.Columns.IS_COMPLETED) ?: return 0
+        val found = runBlocking { repository.setTaskCompleted(id, isCompleted == 1) }
+        if (!found) return 0
         context!!.contentResolver.notifyChange(Uri.parse(TodoTaskContract.CONTENT_URI), null)
         return 1
     }

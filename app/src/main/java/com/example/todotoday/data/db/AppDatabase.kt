@@ -13,8 +13,10 @@ import kotlinx.coroutines.launch
 
 @Database(
     entities = [Task::class, Category::class],
-    version = 2,
-    exportSchema = false
+    // v3: series fields (uuid, seriesUuid, recurrenceSeed, spawnedFromUuid, basePriority, updatedAt)
+    // and RecurrenceRule v1 in recurrenceJson.
+    version = 3,
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
@@ -32,7 +34,10 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "todotoday_database"
                 )
-                    .fallbackToDestructiveMigration()
+                    // Only the old versions (1, 2) are wiped: fresh start chosen for v3.
+                    // From v3 on, every schema change needs a real Migration, or the app
+                    // refuses to start instead of silently erasing the tasks.
+                    .fallbackToDestructiveMigrationFrom(true, 1, 2)
                     .addCallback(DatabaseCallback())
                     .build()
                 INSTANCE = instance

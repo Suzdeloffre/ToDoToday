@@ -50,7 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.model.Priority
-import com.example.todotoday.data.model.RecurrenceType
+import com.example.todotoday.data.recurrence.RecurrenceRule
+import java.time.LocalDate
 import com.example.todotoday.data.model.Subtask
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.util.DateUtils
@@ -90,23 +91,9 @@ fun TaskBottomSheet(
     }
     var startDate by remember { mutableStateOf(editingTask?.startDate ?: DateUtils.today()) }
     var deadline by remember { mutableStateOf(editingTask?.deadline ?: startDate) }
-    val initialRecurrence = remember(editingTask?.recurrenceJson) {
-        editingTask?.recurrenceJson?.let {
-            runCatching { Json.decodeFromString<RecurrenceType>(it) }.getOrNull()
-        }
-    }
-    var recurrenceEnabled by remember { mutableStateOf(initialRecurrence != null) }
-    var recurrenceMode by remember { mutableStateOf<RecurrenceType?>(initialRecurrence) }
-    var recurrenceInterval by remember {
-        mutableStateOf(
-            (initialRecurrence as? RecurrenceType.EveryXDays)?.interval?.toString() ?: "2"
-        )
-    }
-    var recurrenceWeekDay by remember {
-        mutableStateOf(
-            (initialRecurrence as? RecurrenceType.WeeklyOnDay)?.dayOfWeek
-                ?: androidDayToRecurrenceDay(DateUtils.getCalendar(startDate)?.get(Calendar.DAY_OF_WEEK) ?: Calendar.MONDAY)
-        )
+    // Recurrence rule v1 (shared with LifeQuest); null = no recurrence
+    var recurrence by remember {
+        mutableStateOf(RecurrenceRule.fromJson(editingTask?.recurrenceJson))
     }
 
     val subtasks = remember {
@@ -316,13 +303,14 @@ fun TaskBottomSheet(
                     fontWeight = FontWeight.Bold
                 )
                 FilterChip(
-                    selected = recurrenceEnabled,
+                    selected = recurrence != null,
                     onClick = {
-                        recurrenceEnabled = !recurrenceEnabled
-                        if (!recurrenceEnabled) recurrenceMode = null
-                        if (recurrenceMode == null) recurrenceMode = RecurrenceType.Daily
+                        recurrence = if (recurrence == null) {
+                            val ref = runCatching { LocalDate.parse(deadline ?: startDate) }.getOrElse { LocalDate.now() }
+                            defaultRuleFor(RecurrenceRule.Freq.WEEKLY, 1, RecurrenceRule.Anchor.SCHEDULE, ref)
+                        } else null
                     },
-                    label = { Text(if (recurrenceEnabled) "Activée" else "Aucune") },
+                    label = { Text(if (recurrence != null) "Activée" else "Aucune") },
                     shape = RoundedCornerShape(16.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
@@ -332,77 +320,12 @@ fun TaskBottomSheet(
                 )
             }
 
-            if (recurrenceEnabled) {
+            recurrence?.let { rule ->
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    recurrenceOptions.forEach { option ->
-                        val currentClass = recurrenceMode?.let { it::class }
-                        val isSelected = currentClass == option::class
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { recurrenceMode = option },
-                            label = { Text(optionLabel(option)) },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                selectedContainerColor = MaterialTheme.colorScheme.primary
-                            ),
-                            border = null
-                        )
-                    }
-                }
-
-                if (recurrenceMode is RecurrenceType.EveryXDays) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = recurrenceInterval,
-                        onValueChange = { recurrenceInterval = it.filter(Char::isDigit).take(3) },
-                        label = { Text("Tous les X jours") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                }
-
-                if (recurrenceMode is RecurrenceType.WeeklyOnDay) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            1 to "Lun",
-                            2 to "Mar",
-                            3 to "Mer",
-                            4 to "Jeu",
-                            5 to "Ven",
-                            6 to "Sam",
-                            7 to "Dim"
-                        ).forEach { (day, label) ->
-                            val selected = recurrenceWeekDay == day
-                            FilterChip(
-                                selected = selected,
-                                onClick = { recurrenceWeekDay = day },
-                                label = { Text(label) },
-                                shape = RoundedCornerShape(16.dp),
-                                colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                    selectedContainerColor = MaterialTheme.colorScheme.primary
-                                ),
-                                border = null
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = recurrenceSummary(recurrenceMode, recurrenceInterval, recurrenceWeekDay),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+                RecurrenceEditor(
+                    rule = rule,
+                    referenceDate = deadline ?: startDate,
+                    onChange = { recurrence = it }
                 )
             }
 
@@ -453,16 +376,7 @@ fun TaskBottomSheet(
                     onClick = {
                         if (title.isNotBlank() && !deadline.isNullOrBlank()) {
                             val cleanSubtasks = subtasks.filter { it.text.isNotBlank() }
-                            val recurrenceJson = if (recurrenceEnabled) {
-                                val mode = when (val currentMode = recurrenceMode ?: RecurrenceType.Daily) {
-                                    is RecurrenceType.EveryXDays -> currentMode.copy(
-                                        interval = recurrenceInterval.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                                    )
-                                    is RecurrenceType.WeeklyOnDay -> currentMode.copy(dayOfWeek = recurrenceWeekDay)
-                                    else -> currentMode
-                                }
-                                Json.encodeToString(RecurrenceType.serializer(), mode)
-                            } else null
+                            val recurrenceJson = recurrence?.toJson()
                             onSave(
                                 title.trim(),
                                 description.ifBlank { null },
@@ -534,49 +448,4 @@ fun TaskBottomSheet(
             }
         }
     }
-}
-
-private val recurrenceOptions = listOf<RecurrenceType>(
-    RecurrenceType.Daily,
-    RecurrenceType.EveryXDays(2),
-    RecurrenceType.WeeklyOnDay(1),
-    RecurrenceType.WeeklySliding,
-    RecurrenceType.Monthly,
-    RecurrenceType.Yearly
-)
-
-private fun optionLabel(option: RecurrenceType): String = when (option) {
-    RecurrenceType.Daily -> "Chaque jour"
-    is RecurrenceType.EveryXDays -> "Tous les X jours"
-    is RecurrenceType.WeeklyOnDay -> "Chaque semaine"
-    RecurrenceType.WeeklySliding -> "7 jours glissants"
-    RecurrenceType.Monthly -> "Chaque mois"
-    RecurrenceType.Yearly -> "Chaque année"
-    is RecurrenceType.Custom -> "Personnalisé"
-}
-
-private fun recurrenceSummary(
-    recurrence: RecurrenceType?,
-    interval: String,
-    weekDay: Int
-): String = when (recurrence) {
-    null -> "Aucune récurrence"
-    RecurrenceType.Daily -> "Répétition quotidienne"
-    is RecurrenceType.EveryXDays -> "Répétition tous les ${interval.ifBlank { "?" }} jours"
-    is RecurrenceType.WeeklyOnDay -> "Répétition chaque semaine"
-    RecurrenceType.WeeklySliding -> "Répétition glissante sur 7 jours"
-    RecurrenceType.Monthly -> "Répétition mensuelle"
-    RecurrenceType.Yearly -> "Répétition annuelle"
-    is RecurrenceType.Custom -> "Récurrence personnalisée"
-}
-
-private fun androidDayToRecurrenceDay(androidDay: Int): Int = when (androidDay) {
-    Calendar.MONDAY -> 1
-    Calendar.TUESDAY -> 2
-    Calendar.WEDNESDAY -> 3
-    Calendar.THURSDAY -> 4
-    Calendar.FRIDAY -> 5
-    Calendar.SATURDAY -> 6
-    Calendar.SUNDAY -> 7
-    else -> 1
 }

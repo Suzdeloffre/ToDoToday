@@ -95,6 +95,10 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND completedDate >= :startDate AND completedDate <= :endDate")
     fun getCompletedInRangeFlow(startDate: String, endDate: String): Flow<List<Task>>
 
+    /** Occurrence created when [uuid] was ticked (null if none) */
+    @Query("SELECT * FROM tasks WHERE spawnedFromUuid = :uuid LIMIT 1")
+    suspend fun getSpawnedFrom(uuid: String): Task?
+
     @Query("SELECT COUNT(*) FROM tasks")
     suspend fun getCount(): Int
 }

@@ -129,7 +129,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                     subtasksJson = subtasksJson,
                     recurrenceJson = recurrenceJson
                 )
-                repository.updateTask(updated)
+                repository.saveEditedTask(existing, updated)
             } else {
                 // Create
                 val task = Task(

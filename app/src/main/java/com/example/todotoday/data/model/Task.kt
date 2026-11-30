@@ -4,11 +4,16 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 /**
- * Tâche (Room entity).
- * Dates stockées en format "yyyy-MM-dd" (String) pour simplicité et tri lexicographique.
- * createdAt stocké en epoch millis (Long).
+ * Task = one occurrence (Room entity). Same model as LifeQuest (LifeQuest/shared/recurrence/SPEC.md).
+ * Dates stored as "yyyy-MM-dd" (String) for simplicity and lexicographic sorting.
+ * createdAt / updatedAt stored as epoch millis (Long).
+ *
+ * Recurring tasks: every occurrence of the same series shares seriesUuid, recurrenceJson
+ * (RecurrenceRule v1) and recurrenceSeed. Ticking an occurrence creates the next one
+ * (spawnedFromUuid = uuid of the ticked one); un-ticking removes it.
  */
 @Entity(
     tableName = "tasks",
@@ -23,7 +28,10 @@ import androidx.room.PrimaryKey
     indices = [
         Index(value = ["categoryId"]),
         Index(value = ["isCompleted", "completedDate", "startDate"]),
-        Index(value = ["sortIndex", "createdAt"])
+        Index(value = ["sortIndex", "createdAt"]),
+        Index(value = ["uuid"], unique = true),
+        Index(value = ["seriesUuid"]),
+        Index(value = ["spawnedFromUuid"])
     ]
 )
 data class Task(
@@ -41,7 +49,18 @@ data class Task(
     val isCompleted: Boolean = false,
     val completedDate: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    val sortIndex: Int = 0
+    val sortIndex: Int = 0,
+    /** Stable identifier of the occurrence (for LifeQuest import / future server) */
+    val uuid: String = UUID.randomUUID().toString(),
+    /** Same value for every occurrence of a recurring task */
+    val seriesUuid: String? = null,
+    /** First due date of the series: defines the phase of the recurrence */
+    val recurrenceSeed: String? = null,
+    /** uuid of the occurrence whose completion created this one */
+    val spawnedFromUuid: String? = null,
+    /** Priority chosen by the user: each new occurrence starts again from it */
+    val basePriority: String = priority,
+    val updatedAt: Long = System.currentTimeMillis()
 ) {
     fun getPriority(): Priority = Priority.fromName(priority)
 }

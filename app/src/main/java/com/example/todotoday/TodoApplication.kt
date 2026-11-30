@@ -16,7 +16,7 @@ class TodoApplication : Application() {
     }
 
     val repository: TaskRepository by lazy {
-        TaskRepository(database.taskDao(), database.categoryDao())
+        TaskRepository(database.taskDao(), database.categoryDao(), database)
     }
 
     override fun onCreate() {

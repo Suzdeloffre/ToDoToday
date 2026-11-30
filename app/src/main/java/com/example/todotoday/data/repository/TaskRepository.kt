@@ -4,14 +4,31 @@ import com.example.todotoday.data.db.CategoryDao
 import com.example.todotoday.data.db.TaskDao
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.model.Priority
+import com.example.todotoday.data.model.Subtask
 import com.example.todotoday.data.model.Task
+import com.example.todotoday.data.recurrence.RecurrenceEngine
+import com.example.todotoday.data.recurrence.RecurrenceRule
 import com.example.todotoday.util.DateUtils
+import androidx.room.RoomDatabase
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.UUID
 
+/**
+ * Single entry point for task changes (app, widget, Retrofutur via the ContentProvider),
+ * so the recurrence rules are applied the same way everywhere.
+ */
 class TaskRepository(
     private val taskDao: TaskDao,
-    private val categoryDao: CategoryDao
+    private val categoryDao: CategoryDao,
+    private val database: RoomDatabase? = null
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     // ── Tasks ──────────────────────────────────────────
     fun getActiveTasks(): Flow<List<Task>> = taskDao.getActive(DateUtils.today())
 
@@ -30,63 +47,127 @@ class TaskRepository(
 
     suspend fun getTaskById(id: Long): Task? = taskDao.getById(id)
 
-    suspend fun insertTask(task: Task): Long = taskDao.insert(task)
+    /** New task: a recurring one starts its own series, seeded on its due date. */
+    suspend fun insertTask(task: Task): Long {
+        val rule = RecurrenceRule.fromJson(task.recurrenceJson)
+        val prepared = task.copy(
+            basePriority = task.priority,
+            seriesUuid = if (rule != null) (task.seriesUuid ?: UUID.randomUUID().toString()) else null,
+            recurrenceSeed = if (rule != null) referenceDate(task) else null,
+            recurrenceJson = rule?.toJson(),
+            updatedAt = System.currentTimeMillis()
+        )
+        return taskDao.insert(prepared)
+    }
 
-    suspend fun updateTask(task: Task) = taskDao.update(task)
+    /** Technical update (order, subtasks, escalation…): keeps the series as it is. */
+    suspend fun updateTask(task: Task) = taskDao.update(task.copy(updatedAt = System.currentTimeMillis()))
+
+    /**
+     * Update from the task editor. If the rule or the dates changed, the series is re-seeded
+     * on the new due date; the chosen priority becomes the base priority.
+     */
+    suspend fun saveEditedTask(before: Task, after: Task) {
+        val rule = RecurrenceRule.fromJson(after.recurrenceJson)
+        val scheduleChanged = after.recurrenceJson != before.recurrenceJson ||
+            after.startDate != before.startDate || after.deadline != before.deadline
+        taskDao.update(
+            after.copy(
+                basePriority = after.priority,
+                recurrenceJson = rule?.toJson(),
+                seriesUuid = if (rule != null) (before.seriesUuid ?: UUID.randomUUID().toString()) else null,
+                recurrenceSeed = when {
+                    rule == null -> null
+                    scheduleChanged || before.recurrenceSeed == null -> referenceDate(after)
+                    else -> before.recurrenceSeed
+                },
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+    }
 
     suspend fun deleteTask(task: Task) = taskDao.delete(task)
 
-    suspend fun toggleTaskComplete(task: Task) {
-        val completionDate = DateUtils.today()
-        val updated = task.copy(
-            isCompleted = !task.isCompleted,
-            completedDate = if (!task.isCompleted) completionDate else null
-        )
-        taskDao.update(updated)
-
-        // Only create next occurrence when marking as DONE (not when un-checking)
-        if (!task.isCompleted && task.recurrenceJson != null) {
-            try {
-                val recurrence = kotlinx.serialization.json.Json
-                    .decodeFromString<com.example.todotoday.data.model.RecurrenceType>(task.recurrenceJson)
-
-                // Base = today (completion date), not the original deadline
-                // This means "every 7 days FROM when you finished it"
-                val nextStartDate: String
-                val nextDeadline: String?
-
-                if (task.startDate != null && task.deadline != null) {
-                    // Task had both start and deadline: keep the same duration window
-                    val duration = DateUtils.daysBetween(task.startDate, task.deadline)
-                    // Calculate the next startDate from completion date
-                    nextStartDate = DateUtils.calculateNextRecurrenceDate(completionDate, recurrence)
-                    nextDeadline = DateUtils.addDays(nextStartDate, duration)
-                } else if (task.deadline != null) {
-                    // Task had only a deadline: next occurrence = completionDate + interval
-                    val nextDate = DateUtils.calculateNextRecurrenceDate(completionDate, recurrence)
-                    // Keep original startDate relative gap if any, else use nextDate as start
-                    nextStartDate = nextDate
-                    nextDeadline = nextDate
-                } else {
-                    // Task had only a startDate
-                    nextStartDate = DateUtils.calculateNextRecurrenceDate(completionDate, recurrence)
-                    nextDeadline = null
-                }
-
-                val newTask = task.copy(
-                    id = 0,
-                    isCompleted = false,
-                    completedDate = null,
-                    // startDate controls visibility: hidden until that day arrives
-                    startDate = nextStartDate,
-                    deadline = if (task.deadline != null) nextDeadline else null,
-                    createdAt = System.currentTimeMillis()
-                )
-                taskDao.insert(newTask)
-            } catch (e: Exception) {
-                // Silently ignore malformed recurrenceJson
-            }
+    /**
+     * Ticks or un-ticks a task. For a recurring task:
+     * - ticking creates the next occurrence (only once, even if ticked several times);
+     * - un-ticking removes the occurrence it had created (if it hasn't been done yet).
+     */
+    suspend fun toggleTaskComplete(task: Task) = inTransaction {
+        val current = taskDao.getById(task.id) ?: return@inTransaction
+        val now = System.currentTimeMillis()
+        if (!current.isCompleted) {
+            val today = DateUtils.today()
+            taskDao.update(current.copy(isCompleted = true, completedDate = today, updatedAt = now))
+            spawnNextOccurrence(current, today)
+        } else {
+            taskDao.update(current.copy(isCompleted = false, completedDate = null, updatedAt = now))
+            taskDao.getSpawnedFrom(current.uuid)
+                ?.takeIf { !it.isCompleted }
+                ?.let { taskDao.delete(it) }
         }
+    }
+
+    /** Sets the completion state (used by the ContentProvider / Retrofutur widget). */
+    suspend fun setTaskCompleted(id: Long, completed: Boolean): Boolean {
+        val task = taskDao.getById(id) ?: return false
+        if (task.isCompleted != completed) toggleTaskComplete(task)
+        return true
+    }
+
+    private suspend fun spawnNextOccurrence(done: Task, completedOn: String) {
+        val rule = RecurrenceRule.fromJson(done.recurrenceJson) ?: return
+        if (taskDao.getSpawnedFrom(done.uuid) != null) return // already created: no duplicate
+
+        val previousDue = LocalDate.parse(referenceDate(done))
+        val seed = done.recurrenceSeed?.let(LocalDate::parse) ?: previousDue
+        val nextDue = RecurrenceEngine.next(rule, seed, previousDue, LocalDate.parse(completedOn))
+            ?: return // series over (until reached)
+
+        // Keep the visibility window (start -> deadline) of the series
+        val start = done.startDate?.let(LocalDate::parse)
+        val deadline = done.deadline?.let(LocalDate::parse)
+        val (nextStart, nextDeadline) = when {
+            start != null && deadline != null ->
+                nextDue.minusDays(ChronoUnit.DAYS.between(start, deadline)) to nextDue
+            deadline != null -> null to nextDue          // visible right away, due on nextDue
+            else -> nextDue to null                      // hidden until nextDue
+        }
+
+        val now = System.currentTimeMillis()
+        taskDao.insert(
+            done.copy(
+                id = 0,
+                uuid = UUID.randomUUID().toString(),
+                spawnedFromUuid = done.uuid,
+                seriesUuid = done.seriesUuid ?: UUID.randomUUID().toString(),
+                recurrenceSeed = seed.toString(),
+                isCompleted = false,
+                completedDate = null,
+                startDate = nextStart?.toString(),
+                deadline = nextDeadline?.toString(),
+                subtasksJson = resetSubtasks(done.subtasksJson),
+                priority = done.basePriority,
+                createdAt = now,
+                updatedAt = now
+            )
+        )
+    }
+
+    /** Date the recurrence is computed from: deadline, else start date, else today. */
+    private fun referenceDate(task: Task): String = task.deadline ?: task.startDate ?: DateUtils.today()
+
+    private fun resetSubtasks(subtasksJson: String?): String? {
+        if (subtasksJson == null) return null
+        return runCatching {
+            val list = json.decodeFromString<List<Subtask>>(subtasksJson)
+            json.encodeToString(list.map { it.copy(isDone = false) })
+        }.getOrDefault(subtasksJson)
+    }
+
+    private suspend fun inTransaction(block: suspend () -> Unit) {
+        val db = database
+        if (db != null) db.withTransaction { block() } else block()
     }
 
     // ── Categories ─────────────────────────────────────
