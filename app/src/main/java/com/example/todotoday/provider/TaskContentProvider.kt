@@ -10,6 +10,7 @@ import com.example.todotoday.data.repository.TaskRepository
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.util.DateUtils
 import kotlinx.coroutines.runBlocking
+import java.time.LocalDate
 
 class TaskContentProvider : ContentProvider() {
 
@@ -28,9 +29,18 @@ class TaskContentProvider : ContentProvider() {
         uri: Uri, projection: Array<String>?, selection: String?,
         selectionArgs: Array<String>?, sortOrder: String?
     ): Cursor {
-        val today = DateUtils.today()
+        // ?scope=deadlines → overdue / upcoming deadlines; no parameter → today's list (default)
+        val deadlinesScope = TaskQueries.isDeadlinesScope(uri.getQueryParameter(TodoTaskContract.PARAM_SCOPE))
         val tasks: List<Task> = runBlocking {
-            db.taskDao().getActiveList(today)
+            if (deadlinesScope) {
+                TaskQueries.upcomingDeadlines(
+                    db.taskDao().getTasksWithDeadline(),
+                    LocalDate.now(),
+                    TodoTaskContract.DEADLINES_DAYS_AHEAD
+                )
+            } else {
+                db.taskDao().getActiveList(DateUtils.today())
+            }
         }
 
         val columns = arrayOf(
@@ -58,8 +68,9 @@ class TaskContentProvider : ContentProvider() {
             ))
         }
 
-        // Notifie les observers si les données changent
-        cursor.setNotificationUri(context!!.contentResolver, uri)
+        // Notifie les observers si les données changent (TodoApplication notifies CONTENT_URI on every
+        // change of the tasks table; observers registered with notifyForDescendants also get it)
+        cursor.setNotificationUri(context!!.contentResolver, Uri.parse(TodoTaskContract.CONTENT_URI))
         return cursor
     }
 
