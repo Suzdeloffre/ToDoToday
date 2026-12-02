@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,7 +20,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,45 +54,65 @@ fun TaskListView(
     onPriorityChange: (Task, Priority) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
-    val categoryMap = androidx.compose.runtime.remember(categories) { categories.associateBy { it.id } }
-    var draggingIndex by remember { mutableIntStateOf(-1) }
-    var draggingOffsetY by remember { mutableFloatStateOf(0f) }
-    val dragThresholdPx = 64f // Increased threshold for stability
+    val categoryMap = remember(categories) { categories.associateBy { it.id } }
+    val listState = rememberLazyListState()
 
     // Sort: Quick first, then by priority order - REACTIVE to tasks changes
-    val activeSorted = tasks
-        .filter { !it.isCompleted }
-        .sortedWith(
-            compareBy<Task> {
-                if (it.getPriority() == Priority.QUICK) -1 else it.getPriority().sortOrder
-            }.thenBy { it.sortIndex }
-        )
-        
+    val activeSorted = ReorderLogic.sortActive(tasks)
+
+    // Drag state: the dragged task is tracked by id, never by index
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }   // finger travel since drag start
+    var dragStartItemOffset by remember { mutableIntStateOf(0) } // item top when drag started
+    var originalOrder by remember { mutableStateOf<List<Task>>(emptyList()) }
     var localTasks by remember { mutableStateOf<List<Task>>(activeSorted) }
-    
-    androidx.compose.runtime.LaunchedEffect(activeSorted) {
-        if (draggingIndex == -1) {
+
+    LaunchedEffect(activeSorted) {
+        val dragged = draggingId
+        if (dragged == null) {
             localTasks = activeSorted
+        } else if (activeSorted.none { it.id == dragged }) {
+            // Dragged task disappeared (ticked, deleted): cancel the drag
+            draggingId = null
+            dragOffsetY = 0f
+            localTasks = activeSorted
+        } else {
+            localTasks = ReorderLogic.reconcile(localTasks, activeSorted)
         }
     }
 
-    // Use stable states for drag callbacks to avoid pointerInput restarts
-    val currentOnSaveOrder by androidx.compose.runtime.rememberUpdatedState(onSaveOrder)
-    val currentOnPriorityChange by androidx.compose.runtime.rememberUpdatedState(onPriorityChange)
+    val currentOnSaveOrder by rememberUpdatedState(onSaveOrder)
+    val currentOnPriorityChange by rememberUpdatedState(onPriorityChange)
+
+    fun endDrag(save: Boolean) {
+        val id = draggingId
+        draggingId = null
+        dragOffsetY = 0f
+        if (id == null) return
+        val drop = if (save) ReorderLogic.resolveDrop(originalOrder, localTasks, id) else null
+        if (drop == null) {
+            localTasks = activeSorted // cancel: original order and priority
+            return
+        }
+        localTasks = drop.orderedTasks
+        if (drop.newPriority != null) currentOnPriorityChange(drop.movedTask, drop.newPriority)
+        currentOnSaveOrder(drop.orderedTasks)
+    }
 
     if (activeSorted.isEmpty() && completedTasks.isEmpty()) {
         EmptyStateView()
     } else {
         LazyColumn(
+            state = listState,
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            item { Spacer(modifier = Modifier.height(4.dp)) }
+            item(key = "top-spacer") { Spacer(modifier = Modifier.height(4.dp)) }
 
             items(localTasks, key = { it.id }) { task ->
-                val index = localTasks.indexOfFirst { it.id == task.id }
+                val isDragging = draggingId == task.id
                 TaskItem(
                     task = task,
                     category = categoryMap[task.categoryId],
@@ -98,68 +121,51 @@ fun TaskListView(
                     onDelete = { onDelete(task) },
                     onUpdateSubtasks = { onUpdateSubtasks(task, it) },
                     modifier = Modifier
-                        .zIndex(if (draggingIndex == index) 1f else 0f)
+                        .then(if (isDragging) Modifier else Modifier.animateItem())
+                        .zIndex(if (isDragging) 1f else 0f)
                         .graphicsLayer {
-                            translationY = if (draggingIndex == index) draggingOffsetY else 0f
-                            scaleX = if (draggingIndex == index) 1.02f else 1f
-                            scaleY = if (draggingIndex == index) 1.02f else 1f
+                            if (isDragging) {
+                                val info = listState.layoutInfo.visibleItemsInfo
+                                    .firstOrNull { it.key == task.id }
+                                // Follow the finger even after the item slot changed
+                                translationY = if (info != null) {
+                                    dragStartItemOffset + dragOffsetY - info.offset
+                                } else dragOffsetY
+                                scaleX = 1.02f
+                                scaleY = 1.02f
+                            }
                         }
-                        .pointerInput(task.id) { // Use task.id as key for stability
+                        .pointerInput(task.id) {
                             detectDragGesturesAfterLongPress(
                                 onDragStart = {
-                                    draggingIndex = localTasks.indexOfFirst { it.id == task.id }
-                                    draggingOffsetY = 0f
+                                    val info = listState.layoutInfo.visibleItemsInfo
+                                        .firstOrNull { it.key == task.id }
+                                    if (info != null) {
+                                        originalOrder = localTasks
+                                        dragStartItemOffset = info.offset
+                                        dragOffsetY = 0f
+                                        draggingId = task.id
+                                    }
                                 },
-                                onDragCancel = {
-                                    draggingIndex = -1
-                                    draggingOffsetY = 0f
-                                    localTasks = activeSorted
-                                },
-                                onDragEnd = {
-                                    draggingIndex = -1
-                                    draggingOffsetY = 0f
-                                    currentOnSaveOrder(localTasks)
-                                },
+                                onDragCancel = { endDrag(save = false) },
+                                onDragEnd = { endDrag(save = true) },
                                 onDrag = { change, dragAmount ->
-                                    if (draggingIndex == -1) return@detectDragGesturesAfterLongPress
+                                    if (draggingId != task.id) return@detectDragGesturesAfterLongPress
                                     change.consume()
-                                    draggingOffsetY += dragAmount.y
+                                    dragOffsetY += dragAmount.y
 
-                                    val list = localTasks
-                                    val currentIndex = draggingIndex
-
-                                    if (draggingOffsetY > dragThresholdPx && currentIndex < list.lastIndex) {
-                                        val nextTask = list[currentIndex + 1]
-                                        var movingTask = task
-                                        // Priority boundary check
-                                        if (movingTask.getPriority() != nextTask.getPriority()) {
-                                            movingTask = movingTask.copy(priority = nextTask.getPriority().name, isManualPriority = true)
-                                            currentOnPriorityChange(task, nextTask.getPriority())
-                                        }
-                                        
-                                        val newList = list.toMutableList()
-                                        newList[currentIndex] = nextTask
-                                        newList[currentIndex + 1] = movingTask
-                                        localTasks = newList
-                                        
-                                        draggingIndex = currentIndex + 1
-                                        draggingOffsetY -= dragThresholdPx
-                                    } else if (draggingOffsetY < -dragThresholdPx && currentIndex > 0) {
-                                        val prevTask = list[currentIndex - 1]
-                                        var movingTask = task
-                                        // Priority boundary check
-                                        if (movingTask.getPriority() != prevTask.getPriority()) {
-                                            movingTask = movingTask.copy(priority = prevTask.getPriority().name, isManualPriority = true)
-                                            currentOnPriorityChange(task, prevTask.getPriority())
-                                        }
-                                        
-                                        val newList = list.toMutableList()
-                                        newList[currentIndex] = prevTask
-                                        newList[currentIndex - 1] = movingTask
-                                        localTasks = newList
-                                        
-                                        draggingIndex = currentIndex - 1
-                                        draggingOffsetY += dragThresholdPx
+                                    val visible = listState.layoutInfo.visibleItemsInfo
+                                    val me = visible.firstOrNull { it.key == task.id }
+                                        ?: return@detectDragGesturesAfterLongPress
+                                    val center = dragStartItemOffset + dragOffsetY + me.size / 2f
+                                    val over = visible.firstOrNull {
+                                        val k = it.key
+                                        k is Long && k != task.id &&
+                                            center >= it.offset && center <= it.offset + it.size
+                                    }
+                                    val overId = over?.key as? Long
+                                    if (overId != null) {
+                                        localTasks = ReorderLogic.moveOver(localTasks, task.id, overId)
                                     }
                                 }
                             )
@@ -169,7 +175,7 @@ fun TaskListView(
 
             // Tasks completed today, at the end (untick = back in the active list)
             if (completedTasks.isNotEmpty()) {
-                item {
+                item(key = "done-header") {
                     Text(
                         text = "Terminées",
                         style = MaterialTheme.typography.labelMedium,
@@ -190,7 +196,7 @@ fun TaskListView(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(80.dp)) }
+            item(key = "bottom-spacer") { Spacer(modifier = Modifier.height(80.dp)) }
         }
     }
 }

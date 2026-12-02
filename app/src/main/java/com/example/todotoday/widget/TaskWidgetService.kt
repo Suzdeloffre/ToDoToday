@@ -30,14 +30,10 @@ private class TaskWidgetFactory(private val context: Context) : RemoteViewsServi
         today = DateUtils.today()
         val repository = (context.applicationContext as TodoApplication).repository
         tasks = runBlocking { repository.getActiveTasks().first() }
-            .sortedWith(
-                compareBy<Task> { !isOverdue(it) } // overdue first
-                    .thenBy { it.getPriority().sortOrder }
-                    .thenBy { it.deadline ?: "9999-12-31" }
-            )
+            .let { WidgetTaskOrder.sort(it, today) }
     }
 
-    private fun isOverdue(task: Task): Boolean = task.deadline?.let { it < today } == true
+    private fun isOverdue(task: Task): Boolean = WidgetTaskOrder.isOverdue(task, today)
 
     override fun onDestroy() { tasks = emptyList() }
 
