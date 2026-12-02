@@ -13,10 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -81,7 +79,8 @@ fun TaskCalendarView(
         set(Calendar.MONTH, currentMonth)
     }.getDisplayName(Calendar.MONTH, Calendar.LONG, Locale.FRANCE)?.replaceFirstChar { it.uppercase() } ?: ""
 
-    Column(modifier = modifier.fillMaxSize()) {
+    // Whole view scrolls so the selected day's tasks are never cut off
+    Column(modifier = modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         // Month navigation
         Row(
             modifier = Modifier
@@ -226,9 +225,7 @@ fun TaskCalendarView(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
-                    .padding(horizontal = 12.dp)
-                    .padding(bottom = 80.dp), // FAB clearance
+                    .padding(horizontal = 12.dp),
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
@@ -236,7 +233,7 @@ fun TaskCalendarView(
             ) {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .fillMaxWidth()
                         .padding(12.dp)
                 ) {
                     Text(
@@ -253,11 +250,11 @@ fun TaskCalendarView(
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                         )
                     } else {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(dayTasks, key = { it.id }) { task ->
+                            dayTasks.forEach { task ->
                                 TaskItem(
                                     task = task,
                                     category = categoryMap[task.categoryId],
@@ -272,9 +269,8 @@ fun TaskCalendarView(
                     }
                 }
             }
-        } else {
-            // Reserve the FAB space when nothing is selected
-            Spacer(modifier = Modifier.height(80.dp))
         }
+        // FAB clearance
+        Spacer(modifier = Modifier.height(96.dp))
     }
 }

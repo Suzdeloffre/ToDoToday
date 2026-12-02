@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,6 +42,7 @@ import com.example.todotoday.data.model.Task
 @Composable
 fun TaskMatrixView(
     tasks: List<Task>,
+    completedTasks: List<Task> = emptyList(),
     categories: List<Category>,
     onToggleComplete: (Task) -> Unit,
     onEdit: (Task) -> Unit,
@@ -155,6 +157,30 @@ fun TaskMatrixView(
                         modifier = Modifier.weight(1f)
                     )
                 }
+            }
+        }
+
+        // Tasks completed today
+        if (completedTasks.isNotEmpty()) {
+            item {
+                Text(
+                    text = "Terminées",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(top = 8.dp, start = 2.dp)
+                )
+            }
+            items(completedTasks, key = { "done-${it.id}" }) { task ->
+                TaskItem(
+                    task = task,
+                    category = categoryMap[task.categoryId],
+                    onToggleComplete = { onToggleComplete(task) },
+                    onEdit = { onEdit(task) },
+                    onDelete = { onDelete(task) },
+                    onUpdateSubtasks = { onUpdateSubtasks(task, it) },
+                    modifier = Modifier.alpha(0.55f),
+                    compact = true
+                )
             }
         }
 

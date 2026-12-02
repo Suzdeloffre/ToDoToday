@@ -17,8 +17,8 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
 
-private val Context.shoppingDataStore by preferencesDataStore(name = "shopping_list")
-private val SHOPPING_ITEMS_KEY = stringPreferencesKey("shopping_items_json")
+internal val Context.shoppingDataStore by preferencesDataStore(name = "shopping_list")
+internal val SHOPPING_ITEMS_KEY = stringPreferencesKey("shopping_items_json")
 
 class ShoppingViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -68,27 +68,24 @@ class ShoppingViewModel(application: Application) : AndroidViewModel(application
         persistItems()
     }
 
+    /** Observes the store, so an import done from Settings is reflected live. */
     private fun loadItems() {
         viewModelScope.launch {
-            val prefs = appContext.shoppingDataStore.data.first()
-            val encoded = prefs[SHOPPING_ITEMS_KEY]
-
-            val loaded = if (encoded.isNullOrBlank()) {
-                listOf(
-                    ShoppingItem(id = 1L, label = "Lait"),
-                    ShoppingItem(id = 2L, label = "Pain"),
-                    ShoppingItem(id = 3L, label = "Œufs")
-                )
-            } else {
-                runCatching {
-                    json.decodeFromString(ListSerializer(ShoppingItem.serializer()), encoded)
+            appContext.shoppingDataStore.data.collect { prefs ->
+                val encoded = prefs[SHOPPING_ITEMS_KEY]
+                if (encoded.isNullOrBlank()) {
+                    _items.value = listOf(
+                        ShoppingItem(id = 1L, label = "Lait"),
+                        ShoppingItem(id = 2L, label = "Pain"),
+                        ShoppingItem(id = 3L, label = "Œufs")
+                    )
+                    persistItems()
+                } else {
+                    val loaded = runCatching {
+                        json.decodeFromString(ListSerializer(ShoppingItem.serializer()), encoded)
+                    }.getOrElse { emptyList() }
+                    if (loaded != _items.value) _items.value = loaded
                 }
-                    .getOrElse { emptyList() }
-            }
-
-            _items.value = loaded
-            if (encoded.isNullOrBlank()) {
-                persistItems()
             }
         }
     }

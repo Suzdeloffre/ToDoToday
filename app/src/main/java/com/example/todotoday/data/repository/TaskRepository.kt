@@ -41,6 +41,11 @@ class TaskRepository(
     fun getAllActiveTasksByCategory(categoryId: Long): Flow<List<Task>> =
         taskDao.getAllActiveByCategory(categoryId)
 
+    fun getCompletedToday(): Flow<List<Task>> = taskDao.getCompletedToday(DateUtils.today())
+
+    fun getCompletedTodayByCategory(categoryId: Long): Flow<List<Task>> =
+        taskDao.getCompletedTodayByCategory(DateUtils.today(), categoryId)
+
     fun getAllTasks(): Flow<List<Task>> = taskDao.getAll()
 
     fun getCompletedTasks(): Flow<List<Task>> = taskDao.getCompleted()
@@ -196,33 +201,39 @@ class TaskRepository(
 
     // ── Auto-Priority Escalation ───────────────────────
     /**
-     * Vérifie toutes les tâches avec deadline et monte la priorité
-     * si la deadline est à <= thresholdDays jours.
-     * La priorité manuelle prime toujours.
+     * Recomputes the displayed priority of every pending task from its base priority (the one
+     * chosen by the user): escalated when the deadline is <= [thresholdDays] days away (or
+     * overdue), the base priority otherwise. Reversible: moving the deadline or raising the
+     * threshold brings the priority back down. Returns true if something changed.
      */
-    suspend fun runAutoEscalation(thresholdDays: Int) {
-        val tasks = taskDao.getTasksWithDeadline()
-        for (task in tasks) {
-            if (task.isManualPriority) continue
-
-            val daysLeft = DateUtils.daysUntil(task.deadline) ?: continue
-            if (daysLeft > thresholdDays) continue
-
-            val currentPriority = task.getPriority()
-            val newPriority = currentPriority.escalateForDeadline()
-
-            if (newPriority != currentPriority) {
-                taskDao.update(task.copy(priority = newPriority.name, isManualPriority = false))
+    suspend fun runAutoEscalation(thresholdDays: Int): Boolean {
+        var changed = false
+        for (task in taskDao.getAllIncompleteList()) {
+            val target = effectivePriority(
+                Priority.fromName(task.basePriority),
+                DateUtils.daysUntil(task.deadline),
+                thresholdDays
+            )
+            if (target.name != task.priority) {
+                taskDao.update(task.copy(priority = target.name))
+                changed = true
             }
         }
+        return changed
     }
 
-    private fun Priority.escalateForDeadline(): Priority = when (this) {
-        Priority.OTHER -> Priority.URGENT
-        Priority.IMPORTANT -> Priority.IMPORTANT_URGENT
-        Priority.QUICK -> Priority.URGENT
-        Priority.URGENT -> Priority.IMPORTANT_URGENT
-        Priority.IMPORTANT_URGENT -> Priority.IMPORTANT_URGENT
+    companion object {
+        /** Displayed priority for a base priority and the days left before the deadline (null = none). */
+        fun effectivePriority(base: Priority, daysLeft: Int?, thresholdDays: Int): Priority =
+            if (daysLeft != null && daysLeft <= thresholdDays) base.escalateForDeadline() else base
+
+        private fun Priority.escalateForDeadline(): Priority = when (this) {
+            Priority.OTHER -> Priority.URGENT
+            Priority.IMPORTANT -> Priority.IMPORTANT_URGENT
+            Priority.QUICK -> Priority.URGENT
+            Priority.URGENT -> Priority.IMPORTANT_URGENT
+            Priority.IMPORTANT_URGENT -> Priority.IMPORTANT_URGENT
+        }
     }
 
     // ── Statistics ──────────────────────────────────────

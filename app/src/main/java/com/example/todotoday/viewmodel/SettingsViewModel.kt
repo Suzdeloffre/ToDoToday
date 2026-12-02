@@ -5,10 +5,12 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import com.example.todotoday.data.settings.settingsDataStore
+import com.example.todotoday.widget.TaskOverviewWidget
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.todotoday.TodoApplication
+import com.example.todotoday.data.backup.BackupManager
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.repository.TaskRepository
 import com.example.todotoday.util.DateUtils
@@ -20,11 +22,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-private val Context.dataStore by preferencesDataStore(name = "settings")
+
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val dataStore = application.dataStore
+    private val dataStore = application.settingsDataStore
     private val repository: TaskRepository = (application as TodoApplication).repository
 
     // ── Preference Keys ────────────────────────────────
@@ -74,12 +76,16 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setThresholdDays(days: Int) {
         viewModelScope.launch {
             dataStore.edit { prefs -> prefs[THRESHOLD_DAYS] = days }
+            // Apply the new threshold right away (priorities and widget)
+            val app = getApplication<TodoApplication>()
+            if (app.repository.runAutoEscalation(days)) TaskOverviewWidget.requestRefresh(app)
         }
     }
 
     fun setMorningHour(hour: Int) {
         viewModelScope.launch {
             dataStore.edit { prefs -> prefs[MORNING_HOUR] = hour }
+            getApplication<TodoApplication>().scheduleNotifications()
         }
     }
 
@@ -107,11 +113,31 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun deleteCategory(category: Category) {
+    private val db get() = (getApplication<Application>() as TodoApplication).database
+
+    /** Number of tasks (completed included) in a category. */
+    suspend fun countTasks(categoryId: Long): Int = db.categoryDao().countTasks(categoryId)
+
+    /**
+     * Deletes a category. If [moveTo] is given, its tasks are moved there first (one transaction);
+     * the last remaining category can never be deleted.
+     */
+    fun deleteCategory(category: Category, moveTo: Long? = null) {
         viewModelScope.launch {
-            repository.deleteCategory(category)
+            val dao = db.categoryDao()
+            if (dao.count() <= 1) return@launch
+            if (moveTo != null) dao.moveTasksAndDelete(category, moveTo)
+            else if (dao.countTasks(category.id) == 0) dao.delete(category)
         }
     }
+
+    // ── Backup ─────────────────────────────────────────
+    /** Returns the JSON text, or null on failure. */
+    suspend fun exportJson(): String? = try { BackupManager.export(getApplication(), db) } catch (e: Exception) { null }
+
+    /** Returns the counts, or null if the file is invalid (nothing is modified then). */
+    suspend fun importJson(text: String): BackupManager.ImportResult? =
+        try { BackupManager.import(getApplication(), db, text) } catch (e: Exception) { null }
 
     // ── Stats ──────────────────────────────────────────
     fun changeStatsMonth(delta: Int) {

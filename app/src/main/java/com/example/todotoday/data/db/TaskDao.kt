@@ -51,6 +51,21 @@ interface TaskDao {
     """)
     fun getAllActiveByCategory(categoryId: Long): Flow<List<Task>>
 
+    /** Tasks ticked today (shown in the "Terminées" section; older ones stay hidden, kept for stats) */
+    @Query("SELECT * FROM tasks WHERE isCompleted = 1 AND completedDate = :today ORDER BY updatedAt DESC")
+    fun getCompletedToday(today: String): Flow<List<Task>>
+
+    @Query("""
+        SELECT * FROM tasks 
+        WHERE isCompleted = 1 AND completedDate = :today AND categoryId = :categoryId
+        ORDER BY updatedAt DESC
+    """)
+    fun getCompletedTodayByCategory(today: String, categoryId: Long): Flow<List<Task>>
+
+    /** Every task still to do, whatever its dates (used by the escalation) */
+    @Query("SELECT * FROM tasks WHERE isCompleted = 0")
+    suspend fun getAllIncompleteList(): List<Task>
+
     @Query("SELECT * FROM tasks WHERE isCompleted = 1 ORDER BY completedDate DESC")
     fun getCompleted(): Flow<List<Task>>
 

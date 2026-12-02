@@ -34,6 +34,23 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import com.example.todotoday.data.model.Category
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -58,6 +75,67 @@ fun SettingsScreen(
     val morningHour by settingsViewModel.morningHour.collectAsState()
     val isDarkTheme by settingsViewModel.isDarkTheme.collectAsState()
     val categories by settingsViewModel.categories.collectAsState()
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var categoryToDelete by remember { mutableStateOf<Category?>(null) }
+    var pendingImportText by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val text = settingsViewModel.exportJson()
+            val ok = text != null && withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } != null
+                } catch (e: Exception) { false }
+            }
+            Toast.makeText(context, if (ok) "Sauvegarde exportée ✨" else "Échec de l'export", Toast.LENGTH_LONG).show()
+        }
+    }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val text = withContext(Dispatchers.IO) {
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }
+                } catch (e: Exception) { null }
+            }
+            if (text == null) Toast.makeText(context, "Fichier illisible", Toast.LENGTH_LONG).show()
+            else pendingImportText = text
+        }
+    }
+
+    categoryToDelete?.let { cat ->
+        DeleteCategoryDialog(
+            category = cat,
+            others = categories.filter { it.id != cat.id },
+            settingsViewModel = settingsViewModel,
+            onDismiss = { categoryToDelete = null }
+        )
+    }
+
+    pendingImportText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pendingImportText = null },
+            title = { Text("Importer la sauvegarde ?") },
+            text = { Text("Toutes les catégories et tâches actuelles seront REMPLACÉES par celles du fichier.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImportText = null
+                    scope.launch {
+                        val r = settingsViewModel.importJson(text)
+                        val msg = if (r == null) "Fichier invalide, rien n'a été modifié"
+                        else "Import réussi : ${r.categories} catégories, ${r.tasks} tâches"
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }
+                }) { Text("Remplacer", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingImportText = null }) { Text("Annuler") } }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -288,7 +366,10 @@ fun SettingsScreen(
                     
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
-                        onClick = { settingsViewModel.deleteCategory(category) }
+                        onClick = {
+                            if (categories.size > 1) categoryToDelete = category
+                            else Toast.makeText(context, "Impossible de supprimer la dernière catégorie", Toast.LENGTH_SHORT).show()
+                        }
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
@@ -317,6 +398,103 @@ fun SettingsScreen(
             }
         }
 
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ── Backup ─────────────────────────────────────
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            )
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "\uD83D\uDCBE Sauvegarde",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Exporter ou importer catégories et tâches (fichier JSON)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = {
+                        val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                        exportLauncher.launch("todotoday-sauvegarde-$date.json")
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Exporter mes données") }
+                Spacer(modifier = Modifier.height(8.dp))
+                Button(
+                    onClick = { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                ) { Text("Importer une sauvegarde") }
+            }
+        }
+
         Spacer(modifier = Modifier.height(80.dp))
     }
+}
+
+/** Asks where to move the tasks of a category before deleting it (or plain confirmation if empty). */
+@Composable
+private fun DeleteCategoryDialog(
+    category: Category,
+    others: List<Category>,
+    settingsViewModel: SettingsViewModel,
+    onDismiss: () -> Unit
+) {
+    var taskCount by remember(category.id) { mutableStateOf<Int?>(null) }
+    var target by remember(category.id) { mutableStateOf<Long?>(others.firstOrNull()?.id) }
+    LaunchedEffect(category.id) { taskCount = settingsViewModel.countTasks(category.id) }
+
+    val count = taskCount ?: return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Supprimer « ${category.name} » ?") },
+        text = {
+            if (count == 0) {
+                Text("Cette catégorie est vide.")
+            } else {
+                Column {
+                    Text("$count tâche(s) (terminées comprises) seront déplacées vers :")
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(modifier = Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                        others.forEach { c ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { target = c.id },
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                RadioButton(selected = target == c.id, onClick = { target = c.id })
+                                Text(c.name)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = count == 0 || target != null,
+                onClick = {
+                    settingsViewModel.deleteCategory(category, if (count == 0) null else target)
+                    onDismiss()
+                }
+            ) {
+                Text(if (count == 0) "Supprimer" else "Déplacer et supprimer", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Annuler") } }
+    )
 }

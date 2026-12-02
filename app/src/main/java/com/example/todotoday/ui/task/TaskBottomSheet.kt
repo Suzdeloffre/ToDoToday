@@ -30,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -93,10 +94,11 @@ fun TaskBottomSheet(
         mutableStateOf(editingTask?.categoryId ?: categories.firstOrNull()?.id ?: 1L)
     }
     var selectedPriority by remember {
-        mutableStateOf(editingTask?.getPriority() ?: Priority.OTHER)
+        mutableStateOf(editingTask?.let { Priority.fromName(it.basePriority) } ?: Priority.OTHER)
     }
     var startDate by remember { mutableStateOf(editingTask?.startDate ?: DateUtils.today()) }
-    var deadline by remember { mutableStateOf(editingTask?.deadline ?: startDate) }
+    // Deadline is optional: null = no deadline
+    var deadline by remember { mutableStateOf<String?>(editingTask?.deadline) }
     // Recurrence rule v1 (shared with LifeQuest); null = no recurrence
     var recurrence by remember {
         mutableStateOf(RecurrenceRule.fromJson(editingTask?.recurrenceJson))
@@ -118,7 +120,7 @@ fun TaskBottomSheet(
 
     val isEditing = editingTask != null
     val titleError = title.isBlank()
-    val deadlineError = deadline.isNullOrBlank()
+    val deadlineError = deadline != null && deadline!! < startDate
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -280,16 +282,22 @@ fun TaskBottomSheet(
                     Icon(Icons.Default.CalendarMonth, contentDescription = null)
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = "Fin *: ${DateUtils.format(deadline)}",
+                        text = if (deadline == null) "Fin: aucune" else "Fin: ${DateUtils.format(deadline)}",
                         style = MaterialTheme.typography.labelMedium
                     )
+                }
+
+                if (deadline != null) {
+                    IconButton(onClick = { deadline = null }) {
+                        Icon(Icons.Default.Close, contentDescription = "Effacer la date de fin")
+                    }
                 }
             }
 
             if (deadlineError) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "La date de fin est obligatoire",
+                    text = "La date de fin doit être après la date de début",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
@@ -380,7 +388,7 @@ fun TaskBottomSheet(
 
                 Button(
                     onClick = {
-                        if (title.isNotBlank() && !deadline.isNullOrBlank()) {
+                        if (title.isNotBlank() && !deadlineError) {
                             val cleanSubtasks = subtasks.filter { it.text.isNotBlank() }
                             val recurrenceJson = recurrence?.toJson()
                             onSave(
@@ -396,7 +404,7 @@ fun TaskBottomSheet(
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    enabled = title.isNotBlank() && !deadline.isNullOrBlank(),
+                    enabled = title.isNotBlank() && !deadlineError,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary

@@ -15,7 +15,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.todotoday.MainActivity
 import com.example.todotoday.TodoApplication
+import com.example.todotoday.data.settings.AppSettings
 import com.example.todotoday.util.DateUtils
+import com.example.todotoday.widget.TaskOverviewWidget
 import kotlinx.coroutines.flow.firstOrNull
 
 class TaskNotificationWorker(
@@ -25,6 +27,10 @@ class TaskNotificationWorker(
 
     override suspend fun doWork(): Result {
         val repository = (applicationContext as TodoApplication).repository
+
+        // Daily escalation first, so the widget and the list are up to date
+        repository.runAutoEscalation(AppSettings.thresholdDays(applicationContext))
+        TaskOverviewWidget.requestRefresh(applicationContext)
         
         // Obtenir toutes les tâches actives
         val activeTasks = repository.getActiveTasks().firstOrNull() ?: return Result.success()

@@ -85,13 +85,9 @@ fun TaskItem(
     }
 
     // Optimistic UI: show toggled state immediately before DB updates
-    var isCompletedOptimistic by remember { mutableStateOf(task.isCompleted) }
+    // Keyed on the real state: resets as soon as the DB state arrives (ticking and unticking)
+    var isCompletedOptimistic by remember(task.id, task.isCompleted) { mutableStateOf(task.isCompleted) }
     val displayIsCompleted = isCompletedOptimistic
-
-    // Sync optimistic state with actual task state when it arrives from DB
-    androidx.compose.runtime.LaunchedEffect(task.isCompleted) {
-        isCompletedOptimistic = task.isCompleted
-    }
 
     // Days until deadline
     val daysLeft = DateUtils.daysUntil(task.deadline)

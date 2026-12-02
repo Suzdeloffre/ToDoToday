@@ -9,6 +9,7 @@ import com.example.todotoday.data.model.Priority
 import com.example.todotoday.data.model.Subtask
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.data.repository.TaskRepository
+import com.example.todotoday.data.settings.AppSettings
 import com.example.todotoday.util.DateUtils
 import com.example.todotoday.widget.TaskOverviewWidget
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -47,8 +49,13 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
     val categories: StateFlow<List<Category>> = repository.getCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Current day: when it changes (app resumed after midnight) the date-dependent queries are re-run
+    private val _today = MutableStateFlow(DateUtils.today())
+
+    private val categoryAndDay = combine(_selectedCategoryId, _today) { categoryId, _ -> categoryId }
+
     // Tasks for LIST view: filtered by startDate <= today (visible items only)
-    val tasks: StateFlow<List<Task>> = _selectedCategoryId
+    val tasks: StateFlow<List<Task>> = categoryAndDay
         .flatMapLatest { categoryId ->
             if (categoryId == null) {
                 repository.getActiveTasks()
@@ -59,7 +66,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // Tasks for MATRIX & CALENDAR views: all active tasks without startDate filter
-    val allActiveTasks: StateFlow<List<Task>> = _selectedCategoryId
+    val allActiveTasks: StateFlow<List<Task>> = categoryAndDay
         .flatMapLatest { categoryId ->
             if (categoryId == null) {
                 repository.getAllActiveTasks()
@@ -69,10 +76,32 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Tasks completed today ("Terminées" section), for the selected category
+    val completedToday: StateFlow<List<Task>> = categoryAndDay
+        .flatMapLatest { categoryId ->
+            if (categoryId == null) {
+                repository.getCompletedToday()
+            } else {
+                repository.getCompletedTodayByCategory(categoryId)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     init {
         // Run auto-priority escalation on startup
+        runEscalation()
+    }
+
+    /**
+     * Recomputes the displayed priorities (threshold from the settings) and refreshes the
+     * widget. Called at startup, on resume, after a save and when coming back to the home tab.
+     */
+    fun runEscalation() {
         viewModelScope.launch {
-            repository.runAutoEscalation(thresholdDays = 3) // TODO: from settings
+            _today.value = DateUtils.today()
+            val threshold = AppSettings.thresholdDays(getApplication())
+            repository.runAutoEscalation(threshold)
+            refreshWidget()
         }
     }
 
@@ -123,6 +152,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                     description = description,
                     categoryId = categoryId,
                     priority = priority.name,
+                    basePriority = priority.name,
                     isManualPriority = false,
                     startDate = startDate,
                     deadline = deadline,
@@ -137,6 +167,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                     description = description,
                     categoryId = categoryId,
                     priority = priority.name,
+                    basePriority = priority.name,
                     isManualPriority = false,
                     startDate = startDate ?: DateUtils.today(),
                     deadline = deadline,
@@ -146,7 +177,8 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 repository.insertTask(task)
             }
-            refreshWidget()
+            // The chosen priority may need escalating right away (deadline close)
+            runEscalation()
             closeSheet()
         }
     }
@@ -195,6 +227,8 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
             repository.updateTask(
                 task.copy(
                     priority = newPriority.name,
+                    // The manual choice is the new base: escalation stays reversible
+                    basePriority = newPriority.name,
                     isManualPriority = true
                 )
             )

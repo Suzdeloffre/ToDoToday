@@ -46,7 +46,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.text.style.TextAlign
+import com.example.todotoday.TodoApplication
 import com.example.todotoday.data.model.Priority
+import com.example.todotoday.util.DateUtils
 import com.example.todotoday.viewmodel.SettingsViewModel
 import java.util.Calendar
 import java.util.Locale
@@ -64,6 +70,18 @@ fun StatsScreen(
     val statsYear by settingsViewModel.statsYear.collectAsState()
 
     var showDeleteDialog by remember { mutableStateOf(false) }
+
+    // Priority x category counts: not exposed by the ViewModel, computed here from the repository
+    val appContext = LocalContext.current.applicationContext
+    var crossCounts by remember { mutableStateOf<Map<Pair<String, Long>, Int>>(emptyMap()) }
+    LaunchedEffect(statsMonth, statsYear, tasksByCategory, tasksByPriority) {
+        val repo = (appContext as TodoApplication).repository
+        val start = DateUtils.getFirstDayOfMonth(statsYear, statsMonth)
+        val end = DateUtils.getLastDayOfMonth(statsYear, statsMonth)
+        crossCounts = repo.getCompletedInRange(start, end)
+            .groupingBy { it.priority to it.categoryId }
+            .eachCount()
+    }
 
     val monthName = Calendar.getInstance().apply {
         set(Calendar.MONTH, statsMonth)
@@ -266,6 +284,116 @@ fun StatsScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text("$count", style = MaterialTheme.typography.labelSmall)
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // ── Priorité x Catégorie ───────────────────────
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "🧮 Priorité × Catégorie",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                if (crossCounts.isEmpty()) {
+                    Text(
+                        "Aucune donnée",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                    )
+                } else {
+                    val cellW = 64.dp
+                    Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(modifier = Modifier.width(120.dp))
+                            categories.forEach { cat ->
+                                Text(
+                                    text = cat.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(cellW)
+                                )
+                            }
+                            Text(
+                                "Total",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(cellW)
+                            )
+                        }
+                        Priority.entries.forEach { p ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(vertical = 3.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.width(120.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(Modifier.size(10.dp).background(p.color, CircleShape))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(p.displayName, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                                }
+                                categories.forEach { cat ->
+                                    val n = crossCounts[p.name to cat.id] ?: 0
+                                    Text(
+                                        text = if (n == 0) "·" else "$n",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier
+                                            .width(cellW)
+                                            .padding(horizontal = 4.dp)
+                                            .background(
+                                                if (n == 0) Color.Transparent else p.color.copy(alpha = 0.35f),
+                                                RoundedCornerShape(8.dp)
+                                            )
+                                            .padding(vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = "${crossCounts.filterKeys { it.first == p.name }.values.sum()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(cellW)
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                            Text(
+                                "Total",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.width(120.dp)
+                            )
+                            categories.forEach { cat ->
+                                Text(
+                                    text = "${crossCounts.filterKeys { it.second == cat.id }.values.sum()}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.width(cellW)
+                                )
+                            }
+                            Text(
+                                text = "${crossCounts.values.sum()}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.width(cellW)
+                            )
                         }
                     }
                 }

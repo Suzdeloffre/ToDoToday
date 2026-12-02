@@ -50,6 +50,7 @@ fun HomeScreen(
 ) {
     val tasks by viewModel.tasks.collectAsState()
     val allActiveTasks by viewModel.allActiveTasks.collectAsState()
+    val completedToday by viewModel.completedToday.collectAsState()
     val categories by viewModel.categories.collectAsState()
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsState()
     val viewMode by viewModel.viewMode.collectAsState()
@@ -166,6 +167,7 @@ fun HomeScreen(
                 when (mode) {
                     ViewMode.LIST -> TaskListView(
                         tasks = tasks,
+                        completedTasks = completedToday,
                         categories = categories,
                         onToggleComplete = { viewModel.toggleComplete(it) },
                         onEdit = { viewModel.openEditSheet(it) },
@@ -176,6 +178,7 @@ fun HomeScreen(
                     )
                     ViewMode.MATRIX -> TaskMatrixView(
                         tasks = allActiveTasks,
+                        completedTasks = completedToday,
                         categories = categories,
                         onToggleComplete = { viewModel.toggleComplete(it) },
                         onEdit = { viewModel.openEditSheet(it) },

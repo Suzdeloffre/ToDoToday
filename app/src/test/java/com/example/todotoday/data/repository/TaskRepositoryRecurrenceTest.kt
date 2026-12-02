@@ -180,6 +180,10 @@ class TaskRepositoryRecurrenceTest {
         override fun getAllActive(): Flow<List<Task>> = flowOf(tasks)
         override fun getAllActiveByCategory(categoryId: Long): Flow<List<Task>> = flowOf(tasks)
         override fun getCompleted(): Flow<List<Task>> = flowOf(tasks)
+        override fun getCompletedToday(today: String): Flow<List<Task>> = flowOf(tasks.filter { it.isCompleted && it.completedDate == today })
+        override fun getCompletedTodayByCategory(today: String, categoryId: Long): Flow<List<Task>> =
+            flowOf(tasks.filter { it.isCompleted && it.completedDate == today && it.categoryId == categoryId })
+        override suspend fun getAllIncompleteList() = tasks.filter { !it.isCompleted }
         override suspend fun getCompletedList() = tasks.filter { it.isCompleted }
         override suspend fun getActiveList(today: String) = tasks.filter { !it.isCompleted }
         override suspend fun getTasksDueOn(date: String) = tasks.filter { it.deadline == date }
@@ -197,5 +201,11 @@ class TaskRepositoryRecurrenceTest {
         override suspend fun insertAll(categories: List<Category>) {}
         override suspend fun update(category: Category) {}
         override suspend fun delete(category: Category) {}
+        override suspend fun countTasks(categoryId: Long) = 0
+        override suspend fun count() = 0
+        override suspend fun moveTasks(old: Long, target: Long) {}
+        override suspend fun getAllTasksForBackup() = emptyList<Task>()
+        override suspend fun insertTasksForBackup(tasks: List<Task>) {}
+        override suspend fun deleteAllCategories() {}
     }
 }

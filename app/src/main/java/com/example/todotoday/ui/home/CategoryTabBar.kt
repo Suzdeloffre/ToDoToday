@@ -74,7 +74,8 @@ private fun CategoryChip(
         label = "chipBg"
     )
     val textColor by animateColorAsState(
-        targetValue = if (isSelected) Color.White else color,
+        // Dark text on the solid pastel; theme text on the faint tint (works in dark mode)
+        targetValue = if (isSelected) Color(0xFF3A2D3F) else MaterialTheme.colorScheme.onSurface,
         label = "chipText"
     )
 

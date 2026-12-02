@@ -92,6 +92,20 @@ fun MainApp(settingsViewModel: SettingsViewModel) {
     val navController = rememberNavController()
     val taskViewModel: TaskViewModel = viewModel()
     val shoppingViewModel: ShoppingViewModel = viewModel()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    // Back to the foreground (new day, changed settings): recompute escalation
+    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+        taskViewModel.runEscalation()
+        onPauseOrDispose { }
+    }
+
+    // Back on the home tab (e.g. after changing the threshold or the reminder hour in settings)
+    val currentRoute by navController.currentBackStackEntryAsState()
+    LaunchedEffect(currentRoute?.destination?.route) {
+        if (currentRoute?.destination?.route == Screen.Home.route) taskViewModel.runEscalation()
+        (context.applicationContext as TodoApplication).scheduleNotifications()
+    }
 
     val screens = listOf(Screen.Home, Screen.Shopping, Screen.Stats, Screen.Settings)
 

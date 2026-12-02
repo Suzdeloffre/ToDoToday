@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,6 +41,7 @@ import com.example.todotoday.data.model.Task
 @Composable
 fun TaskListView(
     tasks: List<Task>,
+    completedTasks: List<Task> = emptyList(),
     categories: List<Category>,
     onToggleComplete: (Task) -> Unit,
     onEdit: (Task) -> Unit,
@@ -70,9 +72,6 @@ fun TaskListView(
             localTasks = activeSorted
         }
     }
-
-    // Completed tasks - ensure no duplicates with active tasks
-    val completedTasks = tasks.filter { it.isCompleted && !localTasks.any { active -> active.id == it.id } }
 
     // Use stable states for drag callbacks to avoid pointerInput restarts
     val currentOnSaveOrder by androidx.compose.runtime.rememberUpdatedState(onSaveOrder)
@@ -168,8 +167,7 @@ fun TaskListView(
                 )
             }
 
-            // Show completed tasks from the original tasks list (ensure no duplicates)
-            val completedTasks = tasks.filter { it.isCompleted && !localTasks.any { active -> active.id == it.id } }
+            // Tasks completed today, at the end (untick = back in the active list)
             if (completedTasks.isNotEmpty()) {
                 item {
                     Text(
@@ -179,13 +177,15 @@ fun TaskListView(
                         modifier = Modifier.padding(top = 8.dp, start = 2.dp)
                     )
                 }
-                items(completedTasks, key = { it.id }) { task ->
+                // Prefixed key: a task may briefly be in both lists while the two queries refresh
+                items(completedTasks, key = { "done-${it.id}" }) { task ->
                     TaskItem(
                         task = task,
                         category = categoryMap[task.categoryId],
                         onToggleComplete = { onToggleComplete(task) },
                         onEdit = { onEdit(task) },
-                        onDelete = { onDelete(task) }
+                        onDelete = { onDelete(task) },
+                        modifier = Modifier.alpha(0.55f)
                     )
                 }
             }
