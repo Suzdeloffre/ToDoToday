@@ -25,6 +25,11 @@ Exigences E28 à E32 du cahier des charges, scénarios A-29 à A-33.
 - Tests : `CalendarEntriesTest`, `WidgetTaskOrderTest` (2 nouveaux tests). `scripts/tests.sh --build` : 74 tests réussis sur 74, build réussi.
 - Pas encore vérifié sur le téléphone : A-33 et A-36.
 
+## Installation sur le téléphone
+- Signature identique vérifiée (`apksigner`, SHA-256 438d57…831d), base sauvegardée avant
+  (`../sauvegardes/todotoday-2026-12-15/`), installation avec `adb install -r` : réussie, base conservée,
+  l'application démarre sans plantage. Scénarios A-33 et A-36 à vérifier à la main.
+
 ## Limites et pistes
 - Retrofutur lit toujours la priorité affichée de la tâche, qui tient déjà compte des étapes.
 - Déjà présent avant ce travail : le sélecteur de date de la tâche convertit avec le fuseau local

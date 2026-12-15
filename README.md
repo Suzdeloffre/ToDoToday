@@ -13,6 +13,9 @@ Projet personnel, réalisé seule, novembre – décembre 2026.
 ## Fonctionnalités
 
 - Tâches par catégorie, priorité (avec montée automatique à l'approche de l'échéance), sous-tâches
+- **Étapes avec échéance et priorité** : chaque sous-tâche peut avoir sa date et sa priorité ;
+  l'étape en cours donne sa priorité à la tâche, qui change de place dans la liste au fil des étapes.
+  Les étapes apparaissent aussi dans le calendrier et le widget
 - Cinq priorités : « Important et urgent », « Urgent », « Important », « Autre » et « Rapide »
 - Vues liste, matrice d'Eisenhower et calendrier ; section « Terminées » ; statistiques ; liste de courses
 - **Tâches récurrentes** : tous les N jours / semaines / mois / ans, plusieurs jours de la semaine,
@@ -46,6 +49,14 @@ Le moteur (`data/recurrence/RecurrenceEngine.kt`) suit la spécification commune
 ([`shared/recurrence/SPEC.md`](https://github.com/Suzdeloffre/LifeQuest-ERP/tree/main/shared/recurrence) dans le dépôt LifeQuest-ERP)
 et passe ses 25 cas de test.
 
+## Étapes (sous-tâches datées)
+
+Exemple : « Cadeau pour papa » = trouver l'idée (Important), commander (Rapide, dans 2 jours), emballer.
+La **première étape non cochée** est l'étape en cours : sa priorité (ou celle de la tâche) sert de base,
+et la montée de priorité se fait sur l'échéance la plus proche entre l'étape et la tâche.
+Cocher une étape fait passer la tâche à la priorité de l'étape suivante. Logique dans
+`data/model/SubtaskSchedule.kt` ; les étapes restent stockées dans `subtasksJson` (pas de migration).
+
 ## Tests
 
 ```bash
@@ -68,7 +79,7 @@ l'application ne s'efface plus silencieusement lors d'une mise à jour.
 app/src/main/java/com/example/todotoday/
 ├── data/
 │   ├── db/            # base Room et DAO
-│   ├── model/         # Task, Subtask, Category, Priority, ShoppingItem
+│   ├── model/         # Task, Subtask (+ SubtaskSchedule), Category, Priority, ShoppingItem
 │   ├── recurrence/    # règle et moteur de récurrence
 │   ├── repository/    # TaskRepository (règles métier : escalade, séries)
 │   └── backup/        # export / import JSON
@@ -81,6 +92,7 @@ docs/
 ├── CAHIER_DES_CHARGES.md          # architecture, écarts constatés, exigences révisées
 ├── architecture-todotoday.pdf
 ├── RAPPORT_OPTIMISATION_2026-12-02.md
+├── rapports/                      # rapports de fin de tâche
 └── tests/                         # stratégie de test et scénarios d'acceptation
 ```
 
