@@ -172,6 +172,15 @@ Le pattern est **MVVM** : les écrans Compose observent des `StateFlow` exposés
 ### 5.11 Esthétique
 - **E27.** Pastel kawaii, coins arrondis, thème sombre, contraste lisible.
 
+### 5.12 Étapes avec échéance et priorité (ajout du 15 décembre 2026)
+Exemple : « Cadeau d'anniversaire pour papa » = trouver l'idée, commander ou aller chercher le cadeau, l'emballer.
+Chaque étape demande un effort différent et doit être finie à temps pour que la tâche le soit.
+- **E28.** Chaque sous-tâche (étape) peut avoir sa propre **échéance** et sa propre **priorité** (par défaut : celle de la tâche).
+- **E29.** Les étapes se font dans l'ordre : la **première étape non cochée** est l'étape en cours. Elle donne à la tâche sa priorité de base et son échéance, qui est la plus proche entre l'échéance de l'étape et celle de la tâche. L'escalade (E6) s'applique à cette échéance. Cocher une étape fait passer la tâche à la priorité de l'étape suivante, donc elle change de place dans la liste ; la décocher la fait revenir.
+- **E30.** Changer la priorité à la main (glisser-déposer) change celle de l'étape en cours si elle en a une, sinon celle de la tâche.
+- **E31.** Pour une tâche récurrente, l'occurrence suivante remet les étapes à faire et décale leurs échéances d'autant que l'échéance de la tâche.
+- **E32.** La carte de la tâche affiche l'étape en cours, sa priorité et le temps restant. L'éditeur prévient si une étape finit après la tâche. Le stockage reste dans `subtasksJson` : pas de changement de schéma, la base reste en version 3.
+
 ---
 
 ## 6. Décisions prises (questions de la v1)

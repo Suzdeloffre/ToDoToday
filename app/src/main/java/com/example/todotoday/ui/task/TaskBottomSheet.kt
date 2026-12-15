@@ -367,7 +367,20 @@ fun TaskBottomSheet(
                     isDone = subtask.isDone,
                     onTextChange = { subtasks[index] = subtask.copy(text = it) },
                     onToggle = { subtasks[index] = subtask.copy(isDone = it) },
-                    onRemove = { subtasks.removeAt(index) }
+                    onRemove = { subtasks.removeAt(index) },
+                    deadline = subtask.deadline,
+                    priority = subtask.priority,
+                    taskDeadline = deadline,
+                    onDeadlineChange = { subtasks[index] = subtask.copy(deadline = it) },
+                    onPriorityChange = { subtasks[index] = subtask.copy(priority = it) }
+                )
+            }
+            if (subtasks.isNotEmpty()) {
+                Text(
+                    text = "Les étapes se font dans l'ordre : la première non cochée donne sa priorité " +
+                        "et son échéance à la tâche.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
                 )
             }
 

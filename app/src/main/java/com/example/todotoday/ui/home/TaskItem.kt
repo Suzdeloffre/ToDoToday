@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
@@ -43,12 +44,13 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.todotoday.data.model.Category
+import com.example.todotoday.data.model.Priority
 import com.example.todotoday.data.model.Subtask
+import com.example.todotoday.data.model.SubtaskSchedule
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.ui.components.KawaiiCheckbox
 import com.example.todotoday.ui.components.PriorityBadge
 import com.example.todotoday.util.DateUtils
-import kotlinx.serialization.json.Json
 
 /**
  * Carte d'une tâche.
@@ -73,11 +75,8 @@ fun TaskItem(
         null
     }
     val categoryColor = parsedCategoryColor ?: MaterialTheme.colorScheme.surfaceVariant
-    val subtasks: List<Subtask> = try {
-        task.subtasksJson?.let { Json.decodeFromString<List<Subtask>>(it) } ?: emptyList()
-    } catch (e: Exception) {
-        emptyList()
-    }
+    val subtasks: List<Subtask> = SubtaskSchedule.parse(task.subtasksJson)
+    val currentStep = SubtaskSchedule.currentStep(subtasks)
     val subtasksDone = subtasks.count { it.isDone }
     val hasSubtasks = subtasks.isNotEmpty()
     var detailsExpanded by remember(task.id, compact, hasSubtasks) {
@@ -172,12 +171,7 @@ fun TaskItem(
                     PriorityBadge(priority = priority)
 
                     if (daysLeft != null) {
-                        val deadlineColor = when {
-                            daysLeft < 0 -> Color(0xFFFF4444)
-                            daysLeft == 0 -> Color(0xFFFF8800)
-                            daysLeft <= 3 -> Color(0xFFFFAA00)
-                            else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        }
+                        val deadlineColor = deadlineColor(daysLeft)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 Icons.Default.Schedule,
@@ -187,12 +181,7 @@ fun TaskItem(
                             )
                             Spacer(modifier = Modifier.width(2.dp))
                             Text(
-                                text = when {
-                                    daysLeft < 0 -> "En retard !"
-                                    daysLeft == 0 -> "Aujourd'hui"
-                                    daysLeft == 1 -> "Demain"
-                                    else -> "${daysLeft}j"
-                                },
+                                text = daysLabel(daysLeft),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = deadlineColor
                             )
@@ -219,6 +208,25 @@ fun TaskItem(
                             text = "$subtasksDone/${subtasks.size}",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        )
+                    }
+
+                    currentStep?.let { step ->
+                        val stepPriority = step.priority?.let(Priority::fromName)
+                        val stepDays = DateUtils.daysUntil(step.deadline)
+                        Text(
+                            text = buildString {
+                                append("➡️ ")
+                                append(step.text)
+                                if (stepPriority != null) append(" · ").append(stepPriority.displayName)
+                                if (stepDays != null) append(" · ").append(daysLabel(stepDays))
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = stepDays?.let { deadlineColor(it) }
+                                ?: MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
                     }
 
@@ -258,8 +266,23 @@ fun TaskItem(
                                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (subtask.isDone) 0.55f else 0.8f),
                                         textDecoration = if (subtask.isDone) TextDecoration.LineThrough else null,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    subtask.priority?.let(Priority::fromName)?.let { p ->
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(Modifier.size(8.dp).clip(CircleShape).background(p.color))
+                                    }
+                                    if (!subtask.isDone) {
+                                        DateUtils.daysUntil(subtask.deadline)?.let { days ->
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = daysLabel(days),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = deadlineColor(days)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -293,4 +316,20 @@ fun TaskItem(
             }
         }
     }
+}
+
+/** Short label for the days left before a deadline (negative = late). */
+private fun daysLabel(daysLeft: Int): String = when {
+    daysLeft < 0 -> "En retard !"
+    daysLeft == 0 -> "Aujourd'hui"
+    daysLeft == 1 -> "Demain"
+    else -> "${daysLeft}j"
+}
+
+@Composable
+private fun deadlineColor(daysLeft: Int): Color = when {
+    daysLeft < 0 -> Color(0xFFFF4444)
+    daysLeft == 0 -> Color(0xFFFF8800)
+    daysLeft <= 3 -> Color(0xFFFFAA00)
+    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
 }
