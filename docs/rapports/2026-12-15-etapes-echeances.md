@@ -18,8 +18,14 @@ Exigences E28 à E32 du cahier des charges, scénarios A-29 à A-33.
 - `scripts/tests.sh` : 70 tests réussis sur 70 (dont 13 nouveaux), `assembleDebug` réussi.
 - Pas encore vérifié sur le téléphone : A-33 (éditeur et carte).
 
+## Complément : calendrier et widget (E33, E34)
+- `ui/home/CalendarEntries.kt` (nouveau) : entrées du calendrier, tâches et étapes, par date.
+- `TaskCalendarView` : point plein pour une tâche, cercle pour une étape ; le jour choisi liste les étapes, qu'on peut cocher (la toucher ouvre la tâche).
+- `WidgetTaskOrder` / `TaskWidgetService` : tri sur l'échéance qui compte ; ligne « ➡️ étape · date · fin … » ; la ligne peut faire deux lignes (`widget_task_item.xml`).
+- Tests : `CalendarEntriesTest`, `WidgetTaskOrderTest` (2 nouveaux tests). `scripts/tests.sh --build` : 74 tests réussis sur 74, build réussi.
+- Pas encore vérifié sur le téléphone : A-33 et A-36.
+
 ## Limites et pistes
-- Les échéances des étapes n'apparaissent pas dans la vue Calendrier ni dans le widget, qui gardent l'échéance de la tâche.
 - Retrofutur lit toujours la priorité affichée de la tâche, qui tient déjà compte des étapes.
 - Déjà présent avant ce travail : le sélecteur de date de la tâche convertit avec le fuseau local
   (`DateUtils.fromMillis`), ce qui peut décaler d'un jour à l'ouest de UTC. Ce n'est pas le cas en France ; le sélecteur des étapes convertit en UTC.

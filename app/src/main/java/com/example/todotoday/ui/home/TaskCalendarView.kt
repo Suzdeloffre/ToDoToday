@@ -1,6 +1,8 @@
 package com.example.todotoday.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -38,9 +41,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.model.Subtask
+import com.example.todotoday.data.model.SubtaskSchedule
+import com.example.todotoday.ui.components.KawaiiCheckbox
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.util.DateUtils
 import java.util.Calendar
@@ -66,10 +72,8 @@ fun TaskCalendarView(
 
     val categoryMap = categories.associateBy { it.id }
 
-    // Tasks with deadlines grouped by date (only non-completed) - REACTIVE
-    val tasksByDate = tasks
-        .filter { it.deadline != null && !it.isCompleted }
-        .groupBy { it.deadline!! }
+    // Pending tasks by deadline and their unticked steps by step deadline - REACTIVE
+    val entriesByDate = CalendarEntries.byDate(tasks)
 
     val daysInMonth = DateUtils.getDaysInMonth(currentYear, currentMonth)
     val firstDayOffset = DateUtils.getFirstDayOfWeekInMonth(currentYear, currentMonth)
@@ -162,7 +166,7 @@ fun TaskCalendarView(
                                     "%04d-%02d-%02d",
                                     currentYear, currentMonth + 1, dayNum
                                 )
-                                val tasksOnDay = tasksByDate[dateStr] ?: emptyList()
+                                val entriesOnDay = entriesByDate[dateStr] ?: emptyList()
                                 val isToday = dateStr == today
                                 val isSelected = dateStr == selectedDay
 
@@ -192,19 +196,19 @@ fun TaskCalendarView(
                                         else MaterialTheme.colorScheme.onSurface
                                     )
                                     // Task dots
-                                    if (tasksOnDay.isNotEmpty()) {
+                                    // Full dot = task deadline, ring = step deadline
+                                    if (entriesOnDay.isNotEmpty()) {
                                         Row(
                                             horizontalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            tasksOnDay.take(3).forEach { task ->
+                                            entriesOnDay.take(3).forEach { entry ->
+                                                val dot = Modifier.size(5.dp)
                                                 Box(
-                                                    modifier = Modifier
-                                                        .size(5.dp)
-                                                        .background(
-                                                            if (task.isCompleted) Color.Gray.copy(alpha = 0.5f)
-                                                            else task.getPriority().color,
-                                                            CircleShape
-                                                        )
+                                                    modifier = if (entry.isStep) {
+                                                        dot.border(1.dp, entry.priority.color, CircleShape)
+                                                    } else {
+                                                        dot.background(entry.priority.color, CircleShape)
+                                                    }
                                                 )
                                             }
                                         }
@@ -221,7 +225,7 @@ fun TaskCalendarView(
 
         // Tasks for selected day
         if (selectedDay != null) {
-            val dayTasks = tasksByDate[selectedDay].orEmpty()
+            val dayEntries = entriesByDate[selectedDay].orEmpty()
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -243,9 +247,9 @@ fun TaskCalendarView(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    if (dayTasks.isEmpty()) {
+                    if (dayEntries.isEmpty()) {
                         Text(
-                            text = "Aucune deadline ce jour ✨",
+                            text = "Aucune échéance ce jour ✨",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                         )
@@ -254,8 +258,22 @@ fun TaskCalendarView(
                             modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            dayTasks.forEach { task ->
-                                TaskItem(
+                            dayEntries.forEach { entry ->
+                                val task = entry.task
+                                val step = entry.step
+                                if (step != null) {
+                                    StepCalendarRow(
+                                        entry = entry,
+                                        onTick = {
+                                            val steps = SubtaskSchedule.parse(task.subtasksJson).toMutableList()
+                                            if (entry.stepIndex in steps.indices) {
+                                                steps[entry.stepIndex] = steps[entry.stepIndex].copy(isDone = true)
+                                                onUpdateSubtasks(task, steps)
+                                            }
+                                        },
+                                        onOpen = { onEdit(task) }
+                                    )
+                                } else TaskItem(
                                     task = task,
                                     category = categoryMap[task.categoryId],
                                     onToggleComplete = { onToggleComplete(task) },
@@ -272,5 +290,42 @@ fun TaskCalendarView(
         }
         // FAB clearance
         Spacer(modifier = Modifier.height(96.dp))
+    }
+}
+
+/** A step due on the selected day: tick it, or touch it to open its task. */
+@Composable
+private fun StepCalendarRow(entry: CalendarEntry, onTick: () -> Unit, onOpen: () -> Unit) {
+    val step = entry.step ?: return
+    val color = entry.priority.color
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.12f)),
+        border = BorderStroke(1.dp, color.copy(alpha = 0.5f))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            KawaiiCheckbox(checked = false, onCheckedChange = { onTick() }, tintColor = color, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "➡️ ${step.text}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Étape de « ${entry.task.title} » · ${entry.priority.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
     }
 }

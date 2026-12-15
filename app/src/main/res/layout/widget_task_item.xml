@@ -42,7 +42,8 @@
             android:id="@+id/widget_item_due"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:maxLines="1"
+            android:maxLines="2"
+            android:ellipsize="end"
             android:textSize="11sp"
             android:textColor="#8E7A87" />
     </LinearLayout>
