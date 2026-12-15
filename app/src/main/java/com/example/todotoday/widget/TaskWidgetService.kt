@@ -47,14 +47,7 @@ private class TaskWidgetFactory(private val context: Context) : RemoteViewsServi
         views.setInt(R.id.widget_item_bar, "setColorFilter", task.getPriority().color.toArgb())
 
         val overdue = isOverdue(task)
-        val deadline = task.deadline
-        val due = when {
-            deadline == null -> task.getPriority().displayName
-            overdue -> "en retard · ${DateUtils.format(deadline)}"
-            deadline == today -> "aujourd'hui"
-            else -> DateUtils.format(deadline)
-        }
-        views.setTextViewText(R.id.widget_item_due, due)
+        views.setTextViewText(R.id.widget_item_due, WidgetTaskOrder.dueLabel(task, today))
         views.setTextColor(R.id.widget_item_due, if (overdue) 0xFFE5484D.toInt() else 0xFF8E7A87.toInt())
 
         views.setOnClickFillInIntent(R.id.widget_item_check, Intent().apply {

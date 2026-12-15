@@ -180,6 +180,8 @@ Chaque étape demande un effort différent et doit être finie à temps pour que
 - **E30.** Changer la priorité à la main (glisser-déposer) change celle de l'étape en cours si elle en a une, sinon celle de la tâche.
 - **E31.** Pour une tâche récurrente, l'occurrence suivante remet les étapes à faire et décale leurs échéances d'autant que l'échéance de la tâche.
 - **E32.** La carte de la tâche affiche l'étape en cours, sa priorité et le temps restant. L'éditeur prévient si une étape finit après la tâche. Le stockage reste dans `subtasksJson` : pas de changement de schéma, la base reste en version 3.
+- **E33.** Le **calendrier** montre aussi les échéances des étapes non cochées : point plein pour une tâche, cercle pour une étape, à la couleur de sa priorité. Le jour choisi liste les tâches puis les étapes (« ➡️ étape », « Étape de « tâche » ») ; on peut cocher une étape depuis le calendrier, la toucher ouvre la tâche.
+- **E34.** Le **widget** trie selon l'échéance qui compte (la plus proche entre l'étape en cours et la tâche) : une étape en retard met la tâche en tête. Sous le titre : « ➡️ étape · échéance de l'étape · fin date de la tâche ».
 
 ---
 
