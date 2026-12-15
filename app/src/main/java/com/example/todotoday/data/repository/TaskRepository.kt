@@ -4,7 +4,8 @@ import com.example.todotoday.data.db.CategoryDao
 import com.example.todotoday.data.db.TaskDao
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.model.Priority
-import com.example.todotoday.data.model.Subtask
+import com.example.todotoday.data.model.Escalation
+import com.example.todotoday.data.model.SubtaskSchedule
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.data.recurrence.RecurrenceEngine
 import com.example.todotoday.data.recurrence.RecurrenceRule
@@ -12,8 +13,6 @@ import com.example.todotoday.util.DateUtils
 import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.util.UUID
@@ -27,8 +26,6 @@ class TaskRepository(
     private val categoryDao: CategoryDao,
     private val database: RoomDatabase? = null
 ) {
-    private val json = Json { ignoreUnknownKeys = true }
-
     // ── Tasks ──────────────────────────────────────────
     fun getActiveTasks(): Flow<List<Task>> = taskDao.getActive(DateUtils.today())
 
@@ -92,6 +89,12 @@ class TaskRepository(
     }
 
     suspend fun deleteTask(task: Task) = taskDao.delete(task)
+
+    /** Manual priority change: on the current step if it has its own priority, else on the task. */
+    suspend fun changePriority(task: Task, newPriority: Priority) {
+        val current = taskDao.getById(task.id) ?: return
+        updateTask(SubtaskSchedule.withManualPriority(current, newPriority))
+    }
 
     /** Recurring task: skips this occurrence (the next one is created, this one removed). */
     suspend fun skipOccurrence(task: Task) = inTransaction {
@@ -164,7 +167,9 @@ class TaskRepository(
                 completedDate = null,
                 startDate = nextStart?.toString(),
                 deadline = nextDeadline?.toString(),
-                subtasksJson = resetSubtasks(done.subtasksJson),
+                subtasksJson = SubtaskSchedule.resetForNextOccurrence(
+                    done.subtasksJson, ChronoUnit.DAYS.between(previousDue, nextDue)
+                ),
                 priority = done.basePriority,
                 createdAt = now,
                 updatedAt = now
@@ -174,14 +179,6 @@ class TaskRepository(
 
     /** Date the recurrence is computed from: deadline, else start date, else today. */
     private fun referenceDate(task: Task): String = task.deadline ?: task.startDate ?: DateUtils.today()
-
-    private fun resetSubtasks(subtasksJson: String?): String? {
-        if (subtasksJson == null) return null
-        return runCatching {
-            val list = json.decodeFromString<List<Subtask>>(subtasksJson)
-            json.encodeToString(list.map { it.copy(isDone = false) })
-        }.getOrDefault(subtasksJson)
-    }
 
     private suspend fun inTransaction(block: suspend () -> Unit) {
         val db = database
@@ -202,18 +199,15 @@ class TaskRepository(
     // ── Auto-Priority Escalation ───────────────────────
     /**
      * Recomputes the displayed priority of every pending task from its base priority (the one
-     * chosen by the user): escalated when the deadline is <= [thresholdDays] days away (or
-     * overdue), the base priority otherwise. Reversible: moving the deadline or raising the
-     * threshold brings the priority back down. Returns true if something changed.
+     * chosen by the user, or the current step's): escalated when the deadline (the closest of
+     * the step's and the task's) is <= [thresholdDays] days away (or overdue), the base priority
+     * otherwise. Reversible: moving the deadline or raising the threshold brings the priority
+     * back down. Returns true if something changed.
      */
     suspend fun runAutoEscalation(thresholdDays: Int): Boolean {
         var changed = false
         for (task in taskDao.getAllIncompleteList()) {
-            val target = effectivePriority(
-                Priority.fromName(task.basePriority),
-                DateUtils.daysUntil(task.deadline),
-                thresholdDays
-            )
+            val target = SubtaskSchedule.displayedPriority(task, thresholdDays)
             if (target.name != task.priority) {
                 taskDao.update(task.copy(priority = target.name))
                 changed = true
@@ -225,15 +219,7 @@ class TaskRepository(
     companion object {
         /** Displayed priority for a base priority and the days left before the deadline (null = none). */
         fun effectivePriority(base: Priority, daysLeft: Int?, thresholdDays: Int): Priority =
-            if (daysLeft != null && daysLeft <= thresholdDays) base.escalateForDeadline() else base
-
-        private fun Priority.escalateForDeadline(): Priority = when (this) {
-            Priority.OTHER -> Priority.URGENT
-            Priority.IMPORTANT -> Priority.IMPORTANT_URGENT
-            Priority.QUICK -> Priority.URGENT
-            Priority.URGENT -> Priority.IMPORTANT_URGENT
-            Priority.IMPORTANT_URGENT -> Priority.IMPORTANT_URGENT
-        }
+            Escalation.effectivePriority(base, daysLeft, thresholdDays)
     }
 
     // ── Statistics ──────────────────────────────────────

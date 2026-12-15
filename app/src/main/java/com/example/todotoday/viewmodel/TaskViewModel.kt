@@ -7,6 +7,7 @@ import com.example.todotoday.TodoApplication
 import com.example.todotoday.data.model.Category
 import com.example.todotoday.data.model.Priority
 import com.example.todotoday.data.model.Subtask
+import com.example.todotoday.data.model.SubtaskSchedule
 import com.example.todotoday.data.model.Task
 import com.example.todotoday.data.repository.TaskRepository
 import com.example.todotoday.data.settings.AppSettings
@@ -21,8 +22,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 enum class ViewMode { LIST, MATRIX, CALENDAR }
 
@@ -140,9 +139,7 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
         recurrenceJson: String?
     ) {
         viewModelScope.launch {
-            val subtasksJson = if (subtasks.isNotEmpty()) {
-                Json.encodeToString(subtasks)
-            } else null
+            val subtasksJson = SubtaskSchedule.encode(subtasks)
 
             val existing = _editingTask.value
             if (existing != null) {
@@ -224,22 +221,18 @@ class TaskViewModel(application: Application) : AndroidViewModel(application) {
 
     fun changePriority(task: Task, newPriority: Priority) {
         viewModelScope.launch {
-            repository.updateTask(
-                task.copy(
-                    priority = newPriority.name,
-                    // The manual choice is the new base: escalation stays reversible
-                    basePriority = newPriority.name,
-                    isManualPriority = true
-                )
-            )
+            // The manual choice is the new base (of the task or of its current step):
+            // escalation stays reversible
+            repository.changePriority(task, newPriority)
             refreshWidget()
         }
     }
 
     fun updateSubtasks(task: Task, subtasks: List<Subtask>) {
         viewModelScope.launch {
-            val json = if (subtasks.isNotEmpty()) Json.encodeToString(subtasks) else null
-            repository.updateTask(task.copy(subtasksJson = json))
+            repository.updateTask(task.copy(subtasksJson = SubtaskSchedule.encode(subtasks)))
+            // Ticking a step hands the task over to the next step's priority and deadline
+            repository.runAutoEscalation(AppSettings.thresholdDays(getApplication()))
             refreshWidget()
         }
     }
